@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "DBangkok Closing",
-    "slug": "dbangkok-closing",
-    "version": "1.0.0",
+    "name": "Kasir Closing",
+    "slug": "kasir-closing",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "ios": {
@@ -15,7 +15,7 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "package": "com.mriskiali.dbangkokclosing"
+      "package": "com.mriskiali.kasirclosing"
     },
     "web": {
       "favicon": "./assets/favicon.png"

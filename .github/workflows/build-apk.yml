@@ -25,6 +25,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run database tests
+        run: npm test
+
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install
         env:
@@ -38,6 +41,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: dbangkok-closing-apk
+          name: kasir-closing-apk
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
