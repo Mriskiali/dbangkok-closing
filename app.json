@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "DBangkok Closing",
+    "slug": "dbangkok-closing",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "package": "com.mriskiali.dbangkokclosing"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
