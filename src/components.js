@@ -290,7 +290,7 @@ export function TimeSheet({ visible, valueMin, onSave, onClose }) {
     wasOpen.current = visible;
   }, [visible, valueMin]);
 
-  const hh = Math.min(12, parseInt(h, 10) || 0);
+  const hh = Math.min(23, parseInt(h, 10) || 0);
   const mm = Math.min(59, parseInt(m, 10) || 0);
   const total = Math.min(MAX_DAY_START, hh * 60 + mm);
   const set = (t) => {
@@ -299,9 +299,9 @@ export function TimeSheet({ visible, valueMin, onSave, onClose }) {
   };
   const bumpH = (d) => {
     let nh = hh + d;
-    if (nh > 12) nh = 0;
-    if (nh < 0) nh = 12;
-    set(nh * 60 + (nh === 12 ? 0 : mm));
+    if (nh > 23) nh = 0;
+    if (nh < 0) nh = 23;
+    set(nh * 60 + mm);
   };
   const bumpM = (d) => set(Math.min(MAX_DAY_START, Math.max(0, hh * 60 + (((mm + d) % 60) + 60) % 60)));
   const digits = (v, set1) => set1(v.replace(/[^0-9]/g, '').slice(0, 2));

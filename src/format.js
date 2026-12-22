@@ -23,7 +23,7 @@ export const dateKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-
 export const businessDate = (ms = Date.now(), startMin = 0) =>
   dateKey(new Date(ms - (Number(startMin) || 0) * 60000));
 
-export const MAX_DAY_START = 12 * 60; // paling lambat jam 12:00
+export const MAX_DAY_START = 24 * 60 - 1; // sampai 23:59 (format 24 jam)
 
 // Baca pengaturan jam ganti hari. Pengaturan lama (day_start_hour, dalam jam) tetap dipahami.
 export const dayStartMinutes = (settings) => {

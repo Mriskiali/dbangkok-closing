@@ -474,11 +474,14 @@ test('dayStartMinutes: baca pengaturan baru, pengaturan lama, dan nilai ngawur',
   assert.equal(dayStartMinutes({ day_start_hour: '4' }), 240, 'pengaturan versi 1.3 (jam) tetap jalan');
   assert.equal(dayStartMinutes({ day_start_hour: '4', day_start_min: '30' }), 30, 'yang baru menang');
   assert.equal(dayStartMinutes({ day_start_min: '-5' }), 0);
-  assert.equal(dayStartMinutes({ day_start_min: '99999' }), 720);
+  assert.equal(dayStartMinutes({ day_start_min: '99999' }), 1439);
+  assert.equal(dayStartMinutes({ day_start_min: '1080' }), 1080);
   assert.equal(dayStartMinutes({ day_start_min: 'abc' }), 0);
   assert.equal(minToHHMM(0), '00:00');
   assert.equal(minToHHMM(210), '03:30');
   assert.equal(minToHHMM(719), '11:59');
+  assert.equal(minToHHMM(1080), '18:00');
+  assert.equal(minToHHMM(1439), '23:59');
 });
 
 test('sumbu grafik: niceMax dan compactRp', () => {
