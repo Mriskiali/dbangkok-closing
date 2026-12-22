@@ -18,6 +18,11 @@ export const onlyNum = (s) => {
 
 export const dateKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
+// Tanggal "hari buka" dari sebuah waktu. startHour = jam ganti hari (0 = tengah malam).
+// Contoh startHour 4: penjualan jam 00:30 tetap dihitung ke hari sebelumnya.
+export const businessDate = (ms = Date.now(), startHour = 0) =>
+  dateKey(new Date(ms - (Number(startHour) || 0) * 3600000));
+
 export const parseKey = (k) => {
   const [y, m, d] = k.split('-').map(Number);
   return new Date(y, m - 1, d);

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { View, Text, ScrollView, Alert } from 'react-native';
 import { addMenu, updateMenu, deleteMenu } from '../db.js';
 import { onlyNum } from '../format.js';
 import { C, ui } from '../theme.js';
-import { Icon, Btn, Input, MoneyInput, Field, Avatar, Empty, SectionTitle } from '../components.js';
+import { IconBtn, Btn, Input, MoneyInput, Field, Avatar, Empty, SectionTitle } from '../components.js';
 
 function MenuRow({ item, db, bump }) {
   const [name, setName] = useState(item.name);
@@ -38,9 +38,7 @@ function MenuRow({ item, db, bump }) {
       <View style={ui.row}>
         <Avatar name={name} size={44} />
         <Input style={{ flex: 1, marginLeft: 10 }} value={name} onChangeText={onName} onBlur={restoreName} placeholder="Nama menu" />
-        <TouchableOpacity onPress={del} style={{ paddingLeft: 12, paddingVertical: 8 }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Icon name="trash-outline" size={22} color={C.chili} />
-        </TouchableOpacity>
+        <IconBtn name="trash-outline" color={C.chili} label={'Hapus menu ' + item.name} onPress={del} style={{ marginLeft: 4 }} />
       </View>
       <MoneyInput style={{ marginTop: 10 }} value={price} onChange={onPrice} placeholder="Harga, contoh: 15.000" />
     </View>

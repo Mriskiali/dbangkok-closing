@@ -1,11 +1,20 @@
 import React from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { C, ui, money } from './theme.js';
 import { emojiFor, groupDigits, initialOf } from './format.js';
 
 export function Icon({ name, size = 20, color = C.text, style }) {
   return <Ionicons name={name} size={size} color={color} style={style} />;
+}
+
+// Tombol ikon dengan area sentuh 44x44 (batas nyaman jari)
+export function IconBtn({ name, color = C.muted, onPress, label, size = 22, style }) {
+  return (
+    <TouchableOpacity onPress={onPress} accessibilityRole="button" accessibilityLabel={label} activeOpacity={0.6} style={[{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <Icon name={name} size={size} color={color} />
+    </TouchableOpacity>
+  );
 }
 
 // ---------------------------------------------------------------- tombol
@@ -147,7 +156,7 @@ const s = StyleSheet.create({
   empty: { alignItems: 'center', paddingVertical: 28, paddingHorizontal: 20 },
   emptyIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.guavaSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   seg: { flexDirection: 'row', backgroundColor: C.paper, borderRadius: 14, padding: 4, borderWidth: 1, borderColor: C.line },
-  segItem: { flex: 1, minHeight: 44, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  segItem: { flex: 1, minHeight: 48, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   segOn: { backgroundColor: C.ink },
   segText: { fontSize: 15, fontWeight: '800', color: C.muted },
 });

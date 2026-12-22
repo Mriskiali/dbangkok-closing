@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import { monthReport } from '../db.js';
-import { rp, pad, monthKey, prettyMonth, shiftMonth, shortDate, dateKey } from '../format.js';
+import { rp, pad, prettyMonth, shiftMonth, shortDate } from '../format.js';
 import { C, ui, money } from '../theme.js';
 import { Icon, Btn, Empty, SectionTitle, Avatar } from '../components.js';
 
-export default function Laporan({ db, rev, openDay, goKasir }) {
-  const nowKey = monthKey(new Date());
-  const todayKey = dateKey(new Date());
+export default function Laporan({ db, rev, todayKey, openDay, goKasir }) {
+  const nowKey = todayKey.slice(0, 7);
   const [ym, setYm] = useState(nowKey);
   const [r, setR] = useState({ days: [], top: [], n: 0, omzet: 0, keluar: 0 });
 

@@ -2,11 +2,11 @@
 // jadi semua fungsi di sini menerima objek `db` dengan API async ala expo-sqlite
 // (execAsync, runAsync, getAllAsync, getFirstAsync, withTransactionAsync) dan bisa dites di Node.
 
-import { csvCell, dateKey, timeStr } from './format.js';
+import { csvCell, businessDate, timeStr } from './format.js';
 
 export const APP_ID = 'kasir-closing';
 export const BACKUP_VERSION = 1;
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const DEFAULT_BUSINESS_NAME = 'Usaha Saya';
 
 const SCHEMA = `
@@ -41,7 +41,8 @@ CREATE INDEX IF NOT EXISTS idx_items_trx ON trx_items(trx_id);
 CREATE TABLE IF NOT EXISTS daily (
   date TEXT PRIMARY KEY NOT NULL,
   modal INTEGER NOT NULL DEFAULT 0,
-  counted INTEGER
+  counted INTEGER,
+  note TEXT
 );
 CREATE TABLE IF NOT EXISTS expenses (
   id TEXT PRIMARY KEY NOT NULL,
@@ -61,8 +62,17 @@ const newId = (prefix = '') => prefix + Date.now().toString(36) + Math.random().
 
 // ---------------------------------------------------------------- init
 
+// Tambah kolom ke tabel lama kalau belum ada (migrasi dari versi database sebelumnya).
+async function ensureColumn(db, table, column, ddl) {
+  const cols = await db.getAllAsync('PRAGMA table_info(' + table + ')');
+  if (!cols.some((c) => c.name === column)) {
+    await db.execAsync('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + ddl);
+  }
+}
+
 export async function initDb(db) {
   await db.execAsync(SCHEMA);
+  await ensureColumn(db, 'daily', 'note', 'TEXT'); // v2: catatan closing
   const v = await db.getFirstAsync('PRAGMA user_version');
   if (!v || Number(v.user_version) < SCHEMA_VERSION) {
     await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
@@ -116,7 +126,7 @@ export const deleteMenu = (db, id) => db.runAsync('DELETE FROM menu WHERE id = ?
 
 // ---------------------------------------------------------------- transaksi
 
-export async function addTrx(db, { items, pay, received }) {
+export async function addTrx(db, { items, pay, received, dayStartHour = 0 }) {
   const now = Date.now();
   const id = `${now}-${Math.random().toString(36).slice(2, 6)}`;
   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
@@ -124,7 +134,7 @@ export async function addTrx(db, { items, pay, received }) {
     await db.runAsync('INSERT INTO trx (id, ts, date, pay, total, received) VALUES (?, ?, ?, ?, ?, ?)', [
       id,
       now,
-      dateKey(new Date(now)),
+      businessDate(now, dayStartHour),
       pay,
       total,
       received || 0,
@@ -167,8 +177,12 @@ export async function countTrx(db) {
 // ---------------------------------------------------------------- kas harian & pengeluaran
 
 export async function getDaily(db, date) {
-  const r = await db.getFirstAsync('SELECT modal, counted FROM daily WHERE date = ?', [date]);
-  return { modal: r ? Number(r.modal) || 0 : 0, counted: r && r.counted != null ? Number(r.counted) : null };
+  const r = await db.getFirstAsync('SELECT modal, counted, note FROM daily WHERE date = ?', [date]);
+  return {
+    modal: r ? Number(r.modal) || 0 : 0,
+    counted: r && r.counted != null ? Number(r.counted) : null,
+    note: r && r.note ? String(r.note) : '',
+  };
 }
 
 export const setModal = (db, date, v) =>
@@ -177,6 +191,13 @@ export const setModal = (db, date, v) =>
 // v = null artinya belum dihitung
 export const setCounted = (db, date, v) =>
   db.runAsync('INSERT INTO daily (date, counted) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET counted = excluded.counted', [date, v]);
+
+// Catatan closing (misalnya penyebab selisih). Teks kosong dihapus jadi NULL.
+export const setNote = (db, date, text) =>
+  db.runAsync('INSERT INTO daily (date, note) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET note = excluded.note', [
+    date,
+    String(text || '').trim() ? String(text).slice(0, 300) : null,
+  ]);
 
 export const listExpenses = (db, date) =>
   db.getAllAsync('SELECT id, label, amount FROM expenses WHERE date = ? ORDER BY rowid', [date]);
@@ -192,17 +213,19 @@ export const deleteExpense = (db, id) => db.runAsync('DELETE FROM expenses WHERE
 // ---------------------------------------------------------------- laporan bulanan
 
 export async function monthReport(db, ym) {
-  const like = ym + '-%';
+  // Rentang tanggal (bukan LIKE) supaya indeks tanggal terpakai. Kunci tanggal selalu YYYY-MM-DD berisi nol di depan.
+  const from = ym + '-01';
+  const to = ym + '-31';
   const days = await db.getAllAsync(
-    'SELECT date, COUNT(*) AS n, SUM(total) AS omzet FROM trx WHERE date LIKE ? GROUP BY date',
-    [like]
+    'SELECT date, COUNT(*) AS n, SUM(total) AS omzet FROM trx WHERE date BETWEEN ? AND ? GROUP BY date',
+    [from, to]
   );
-  const exp = await db.getAllAsync('SELECT date, SUM(amount) AS keluar FROM expenses WHERE date LIKE ? GROUP BY date', [like]);
+  const exp = await db.getAllAsync('SELECT date, SUM(amount) AS keluar FROM expenses WHERE date BETWEEN ? AND ? GROUP BY date', [from, to]);
   const top = await db.getAllAsync(
     `SELECT i.name AS name, SUM(i.qty) AS qty, SUM(i.qty * i.price) AS sum
        FROM trx_items i JOIN trx t ON t.id = i.trx_id
-      WHERE t.date LIKE ? GROUP BY i.name ORDER BY qty DESC, name`,
-    [like]
+      WHERE t.date BETWEEN ? AND ? GROUP BY i.name ORDER BY qty DESC, name`,
+    [from, to]
   );
   const map = {};
   days.forEach((d) => (map[d.date] = { date: d.date, n: Number(d.n), omzet: Number(d.omzet), keluar: 0 }));
@@ -228,7 +251,7 @@ export async function exportAll(db) {
   const menu = await db.getAllAsync('SELECT id, name, price, sort FROM menu ORDER BY sort, rowid');
   const trxRows = await db.getAllAsync('SELECT id, ts, date, pay, total, received FROM trx ORDER BY ts, rowid');
   const items = await db.getAllAsync('SELECT trx_id, name, price, qty FROM trx_items ORDER BY id');
-  const daily = await db.getAllAsync('SELECT date, modal, counted FROM daily ORDER BY date');
+  const daily = await db.getAllAsync('SELECT date, modal, counted, note FROM daily ORDER BY date');
   const expenses = await db.getAllAsync('SELECT id, date, label, amount FROM expenses ORDER BY date, rowid');
   const by = {};
   items.forEach((i) => (by[i.trx_id] = by[i.trx_id] || []).push({ name: i.name, price: i.price, qty: i.qty }));
@@ -273,7 +296,7 @@ export function parseBackup(input) {
   if (typeof input === 'string') {
     try {
       obj = JSON.parse(input.replace(/^\uFEFF/, ''));
-    } catch (e) {
+    } catch (_e) {
       throw new Error('File bukan backup yang valid (bukan JSON).');
     }
   }
@@ -309,7 +332,12 @@ export function parseBackup(input) {
     .filter((t) => t.items.length > 0);
   const daily = arr(d.daily)
     .filter((x) => x && isDate(x.date))
-    .map((x) => ({ date: x.date, modal: Math.max(0, int(x.modal)), counted: x.counted == null ? null : Math.max(0, int(x.counted)) }));
+    .map((x) => ({
+      date: x.date,
+      modal: Math.max(0, int(x.modal)),
+      counted: x.counted == null ? null : Math.max(0, int(x.counted)),
+      note: str(x.note, 300).trim() || null,
+    }));
   const expenses = arr(d.expenses)
     .filter((x) => x && x.id && isDate(x.date) && str(x.label).trim())
     .map((x) => ({ id: str(x.id, 60), date: x.date, label: str(x.label, 100).trim(), amount: Math.max(0, int(x.amount)) }));
@@ -348,7 +376,7 @@ export async function importAll(db, input, mode = 'merge') {
       }
     }
     for (const x of p.daily) {
-      const r = await db.runAsync('INSERT OR IGNORE INTO daily (date, modal, counted) VALUES (?, ?, ?)', [x.date, x.modal, x.counted]);
+      const r = await db.runAsync('INSERT OR IGNORE INTO daily (date, modal, counted, note) VALUES (?, ?, ?, ?)', [x.date, x.modal, x.counted, x.note]);
       res.daily += r.changes || 0;
     }
     for (const x of p.expenses) {

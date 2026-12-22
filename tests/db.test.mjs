@@ -4,10 +4,10 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   initDb, getSettings, setSetting, listMenu, addMenu, updateMenu, deleteMenu,
   addTrx, listTrx, deleteTrx, dayStats, countTrx, getDaily, setModal, setCounted,
-  listExpenses, addExpense, deleteExpense, monthReport, exportAll, exportCsv,
+  listExpenses, addExpense, deleteExpense, monthReport, exportAll, exportCsv, setNote, SCHEMA_VERSION,
   parseBackup, importAll, wipeTransactions,
 } from '../src/db.js';
-import { onlyNum, rp, csvCell, groupDigits, emojiFor, initialOf } from '../src/format.js';
+import { onlyNum, rp, csvCell, groupDigits, emojiFor, initialOf, businessDate, dateKey, shiftMonth, monthKey } from '../src/format.js';
 
 // Adapter: bikin DatabaseSync (node:sqlite) terlihat seperti API async expo-sqlite
 function makeDb() {
@@ -94,11 +94,11 @@ test('transaksi gagal di tengah jalan di-rollback', async () => {
 
 test('kas harian dan pengeluaran', async () => {
   const db = await fresh();
-  assert.deepEqual(await getDaily(db, '2026-12-21'), { modal: 0, counted: null });
+  assert.deepEqual(await getDaily(db, '2026-12-21'), { modal: 0, counted: null, note: '' });
   await setModal(db, '2026-12-21', 50000);
   await setCounted(db, '2026-12-21', 123000);
   await setModal(db, '2026-12-21', 70000);
-  assert.deepEqual(await getDaily(db, '2026-12-21'), { modal: 70000, counted: 123000 });
+  assert.deepEqual(await getDaily(db, '2026-12-21'), { modal: 70000, counted: 123000, note: '' });
   await setCounted(db, '2026-12-21', null);
   assert.equal((await getDaily(db, '2026-12-21')).counted, null);
   const e = await addExpense(db, '2026-12-21', 'Plastik', 5000);
@@ -244,4 +244,220 @@ test('format: titik ribuan di kotak uang, emoji menu, huruf awal', () => {
   assert.equal(emojiFor(''), null);
   assert.equal(initialOf('  kerupuk'), 'K');
   assert.equal(initialOf(''), '?');
+});
+
+// ------------------------------------------------------------------ tambahan: migrasi, catatan, jam ganti hari
+
+test('migrasi: database versi 1 (tanpa kolom note) naik ke versi 2 tanpa kehilangan data', async () => {
+  const d = new DatabaseSync(':memory:');
+  d.exec(`
+    CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+    CREATE TABLE menu (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE trx (id TEXT PRIMARY KEY NOT NULL, ts INTEGER NOT NULL, date TEXT NOT NULL, pay TEXT NOT NULL, total INTEGER NOT NULL, received INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE trx_items (id INTEGER PRIMARY KEY AUTOINCREMENT, trx_id TEXT NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL, qty INTEGER NOT NULL);
+    CREATE TABLE daily (date TEXT PRIMARY KEY NOT NULL, modal INTEGER NOT NULL DEFAULT 0, counted INTEGER);
+    CREATE TABLE expenses (id TEXT PRIMARY KEY NOT NULL, date TEXT NOT NULL, label TEXT NOT NULL, amount INTEGER NOT NULL);
+    INSERT INTO settings VALUES ('seeded','1'),('business_name','Toko Lama');
+    INSERT INTO menu VALUES ('m1','Mangga Bangkok',18000,1);
+    INSERT INTO trx VALUES ('t1',1,'2026-12-20','Tunai',36000,50000);
+    INSERT INTO trx_items (trx_id,name,price,qty) VALUES ('t1','Mangga Bangkok',18000,2);
+    INSERT INTO daily VALUES ('2026-12-20',50000,79000);
+    INSERT INTO expenses VALUES ('e1','2026-12-20','Plastik',6000);
+    PRAGMA user_version = 1;`);
+  const flat = (p) => (Array.isArray(p[0]) ? p[0] : p);
+  const db = {
+    execAsync: async (s) => d.exec(s),
+    runAsync: async (s, ...p) => { const r = d.prepare(s).run(...flat(p)); return { changes: Number(r.changes) }; },
+    getAllAsync: async (s, ...p) => d.prepare(s).all(...flat(p)).map((r) => ({ ...r })),
+    getFirstAsync: async (s, ...p) => { const r = d.prepare(s).get(...flat(p)); return r ? { ...r } : null; },
+    withTransactionAsync: async (fn) => { d.exec('BEGIN'); try { await fn(); d.exec('COMMIT'); } catch (e) { d.exec('ROLLBACK'); throw e; } },
+  };
+  await initDb(db);
+  await initDb(db); // dibuka dua kali harus aman
+  assert.equal((await db.getFirstAsync('PRAGMA user_version')).user_version, SCHEMA_VERSION);
+  assert.deepEqual(await getDaily(db, '2026-12-20'), { modal: 50000, counted: 79000, note: '' });
+  assert.equal((await getSettings(db)).business_name, 'Toko Lama');
+  assert.equal(await countTrx(db), 1);
+  assert.equal((await listMenu(db)).length, 1, 'tidak seed ulang menu');
+  await setNote(db, '2026-12-20', 'selisih karena kembalian');
+  assert.equal((await getDaily(db, '2026-12-20')).note, 'selisih karena kembalian');
+  assert.equal((await getDaily(db, '2026-12-20')).modal, 50000, 'catatan tidak menimpa modal');
+});
+
+test('catatan closing: simpan, kosongkan, batas panjang, ikut backup', async () => {
+  const a = await fresh();
+  await setNote(a, '2026-12-21', '  uang kembalian kurang seribu  ');
+  assert.equal((await getDaily(a, '2026-12-21')).note, '  uang kembalian kurang seribu  '.slice(0, 300));
+  await setNote(a, '2026-12-22', 'x'.repeat(500));
+  assert.equal((await getDaily(a, '2026-12-22')).note.length, 300);
+  await setNote(a, '2026-12-21', '   ');
+  assert.equal((await getDaily(a, '2026-12-21')).note, '');
+  await setModal(a, '2026-12-22', 1000);
+  await setCounted(a, '2026-12-22', 900);
+  const dump = await exportAll(a);
+  const b = await fresh();
+  await importAll(b, JSON.stringify(dump), 'replace');
+  assert.deepEqual(await getDaily(b, '2026-12-22'), { modal: 1000, counted: 900, note: 'x'.repeat(300) });
+});
+
+test('backup lama (tanpa field note) tetap bisa di-import', async () => {
+  const db = await fresh();
+  const old = { app: 'kasir-closing', version: 1, data: { daily: [{ date: '2026-12-01', modal: 5000, counted: 9000 }], trx: [], menu: [], expenses: [], settings: [] } };
+  const r = await importAll(db, JSON.stringify(old), 'merge');
+  assert.equal(r.daily, 1);
+  assert.deepEqual(await getDaily(db, '2026-12-01'), { modal: 5000, counted: 9000, note: '' });
+});
+
+test('jam ganti hari: penjualan lewat tengah malam masuk hari sebelumnya', () => {
+  const at = (h, m) => new Date(2026, 11, 22, h, m).getTime();
+  assert.equal(businessDate(at(0, 30), 0), '2026-12-22');
+  assert.equal(businessDate(at(0, 30), 4), '2026-12-21');
+  assert.equal(businessDate(at(3, 59), 4), '2026-12-21');
+  assert.equal(businessDate(at(4, 0), 4), '2026-12-22');
+  assert.equal(businessDate(at(23, 59), 4), '2026-12-22');
+  assert.equal(businessDate(new Date(2027, 0, 1, 1, 0).getTime(), 4), '2026-12-31', 'lintas tahun');
+  assert.equal(businessDate(at(12, 0), '4'), '2026-12-22', 'nilai dari pengaturan berupa string');
+  assert.equal(businessDate(at(12, 0), undefined), '2026-12-22');
+});
+
+test('addTrx memakai jam ganti hari', async () => {
+  const db = await fresh();
+  const id = await addTrx(db, { items: [{ name: 'A', price: 1000, qty: 1 }], pay: 'Tunai', received: 0, dayStartHour: 24 });
+  const t = await db.getFirstAsync('SELECT date FROM trx WHERE id = ?', [id]);
+  assert.equal(t.date, businessDate(Date.now(), 24));
+  assert.notEqual(t.date, dateKey(new Date()));
+});
+
+test('laporan bulan: batas awal/akhir bulan dan bulan lain tidak bocor', async () => {
+  const db = await fresh();
+  const put = async (date, price) => {
+    const id = await sale(db, [{ name: 'A', price, qty: 1 }]);
+    await db.runAsync('UPDATE trx SET date = ? WHERE id = ?', [date, id]);
+  };
+  await put('2026-11-30', 1);
+  await put('2026-12-01', 10);
+  await put('2026-12-31', 100);
+  await put('2027-01-01', 1000);
+  const r = await monthReport(db, '2026-12');
+  assert.equal(r.omzet, 110);
+  assert.deepEqual(r.days.map((d) => d.date), ['2026-12-31', '2026-12-01']);
+  assert.equal((await monthReport(db, '2027-01')).omzet, 1000);
+  assert.equal((await monthReport(db, '2025-01')).omzet, 0);
+  assert.equal(shiftMonth('2026-12', 1), '2027-01');
+  assert.equal(shiftMonth('2027-01', -1), '2026-12');
+  assert.equal(monthKey(new Date(2026, 0, 31)), '2026-01');
+});
+
+// ------------------------------------------------------------------ tes acak melawan model
+
+function rng(seed) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+for (const seed of [1, 2, 3, 4, 5]) {
+  test('acak seed ' + seed + ': database selalu sama dengan model, export lalu import identik', async () => {
+    const R = rng(seed);
+    const pick = (a) => a[Math.floor(R() * a.length)];
+    const db = await fresh();
+    const dates = ['2026-12-01', '2026-12-02', '2026-12-15', '2026-12-31', '2027-01-01'];
+    const names = ['Mangga Bangkok', 'Jambu Bangkok', 'Rujak; "Pedas"', "Es Teh'"];
+    const model = { trx: new Map(), exp: new Map(), daily: new Map() };
+    for (let i = 0; i < 120; i++) {
+      const op = R();
+      if (op < 0.5) {
+        const items = Array.from({ length: 1 + Math.floor(R() * 3) }, () => ({ name: pick(names), price: 500 * (1 + Math.floor(R() * 60)), qty: 1 + Math.floor(R() * 5) }));
+        const id = await sale(db, items, pick(['Tunai', 'QRIS']), 0);
+        const date = pick(dates);
+        await db.runAsync('UPDATE trx SET date = ? WHERE id = ?', [date, id]);
+        model.trx.set(id, { date, items, total: items.reduce((s, x) => s + x.price * x.qty, 0) });
+      } else if (op < 0.65 && model.trx.size) {
+        const id = pick([...model.trx.keys()]);
+        await deleteTrx(db, id);
+        model.trx.delete(id);
+      } else if (op < 0.8) {
+        const date = pick(dates); const amount = 1000 * (1 + Math.floor(R() * 20));
+        const id = await addExpense(db, date, 'biaya', amount);
+        model.exp.set(id, { date, amount });
+      } else if (op < 0.88 && model.exp.size) {
+        const id = pick([...model.exp.keys()]);
+        await deleteExpense(db, id);
+        model.exp.delete(id);
+      } else {
+        const date = pick(dates);
+        const d0 = model.daily.get(date) || { modal: 0, counted: null, note: '' };
+        if (R() < 0.4) { d0.modal = 1000 * Math.floor(R() * 200); await setModal(db, date, d0.modal); }
+        else if (R() < 0.7) { d0.counted = R() < 0.2 ? null : 1000 * Math.floor(R() * 300); await setCounted(db, date, d0.counted); }
+        else { d0.note = R() < 0.3 ? '' : 'catatan ' + i; await setNote(db, date, d0.note); }
+        model.daily.set(date, d0);
+      }
+    }
+    // bandingkan per hari
+    for (const date of dates) {
+      const mt = [...model.trx.values()].filter((t) => t.date === date);
+      const stats = await dayStats(db, date);
+      assert.deepEqual(stats, { n: mt.length, omzet: mt.reduce((s, t) => s + t.total, 0) }, 'dayStats ' + date);
+      const list = await listTrx(db, date);
+      assert.equal(list.length, mt.length);
+      assert.equal(list.reduce((s, t) => s + t.total, 0), stats.omzet);
+      list.forEach((t) => assert.equal(t.items.reduce((s, i) => s + i.price * i.qty, 0), t.total, 'total = jumlah item'));
+      const me = [...model.exp.values()].filter((e) => e.date === date);
+      assert.equal((await listExpenses(db, date)).reduce((s, e) => s + e.amount, 0), me.reduce((s, e) => s + e.amount, 0));
+      const dd = await getDaily(db, date);
+      assert.deepEqual(dd, model.daily.get(date) || { modal: 0, counted: null, note: '' }, 'daily ' + date);
+    }
+    for (const ym of ['2026-12', '2027-01']) {
+      const mt = [...model.trx.values()].filter((t) => t.date.startsWith(ym));
+      const rep = await monthReport(db, ym);
+      assert.equal(rep.omzet, mt.reduce((s, t) => s + t.total, 0));
+      assert.equal(rep.n, mt.length);
+      assert.equal(rep.keluar, [...model.exp.values()].filter((e) => e.date.startsWith(ym)).reduce((s, e) => s + e.amount, 0));
+      const qty = {}; mt.forEach((t) => t.items.forEach((i) => (qty[i.name] = (qty[i.name] || 0) + i.qty)));
+      assert.deepEqual(Object.fromEntries(rep.top.map((x) => [x.name, x.qty])), qty);
+    }
+    // tidak ada baris item yatim
+    assert.equal((await db.getFirstAsync('SELECT COUNT(*) AS n FROM trx_items WHERE trx_id NOT IN (SELECT id FROM trx)')).n, 0);
+    // export -> import timpa -> export harus identik; import gabung berulang tidak menggandakan
+    const dump = await exportAll(db);
+    const copy = await fresh();
+    await importAll(copy, JSON.stringify(dump), 'replace');
+    assert.deepEqual((await exportAll(copy)).data, dump.data);
+    const n = await countTrx(copy);
+    await importAll(copy, JSON.stringify(dump), 'merge');
+    assert.equal(await countTrx(copy), n);
+    assert.deepEqual((await exportAll(copy)).data, dump.data);
+    // CSV: baris = jumlah item
+    const csv = (await exportCsv(db)).trim().split('\r\n');
+    assert.equal(csv.length - 1, dump.data.trx.reduce((s, t) => s + t.items.length, 0));
+  });
+}
+
+// ------------------------------------------------------------------ performa
+
+test('performa: 5.000 transaksi, semua operasi utama < 400 ms dan memakai indeks', async () => {
+  const db = await fresh();
+  await db.withTransactionAsync(async () => {
+    for (let i = 0; i < 5000; i++) {
+      const date = '2026-' + String(1 + (i % 12)).padStart(2, '0') + '-' + String(1 + (i % 28)).padStart(2, '0');
+      await db.runAsync('INSERT INTO trx (id, ts, date, pay, total, received) VALUES (?, ?, ?, ?, ?, ?)', ['t' + i, i, date, 'Tunai', 30000, 0]);
+      for (let k = 0; k < 3; k++) await db.runAsync('INSERT INTO trx_items (trx_id, name, price, qty) VALUES (?, ?, ?, ?)', ['t' + i, 'Item' + k, 10000, 1]);
+    }
+  });
+  const time = async (label, fn, max = 400) => {
+    const t0 = performance.now(); await fn(); const ms = performance.now() - t0;
+    assert.ok(ms < max, label + ' terlalu lambat: ' + ms.toFixed(0) + ' ms');
+  };
+  await time('dayStats', () => dayStats(db, '2026-06-06'));
+  await time('listTrx', () => listTrx(db, '2026-06-06'));
+  await time('monthReport', () => monthReport(db, '2026-06'));
+  await time('exportAll', () => exportAll(db), 1500);
+  await time('exportCsv', () => exportCsv(db), 1500);
+  const plan = (await db.getAllAsync("EXPLAIN QUERY PLAN SELECT date, COUNT(*) FROM trx WHERE date BETWEEN '2026-06-01' AND '2026-06-31' GROUP BY date")).map((r) => r.detail).join(' | ');
+  assert.match(plan, /idx_trx_date/, 'laporan bulanan harus memakai indeks tanggal: ' + plan);
+  const plan2 = (await db.getAllAsync("EXPLAIN QUERY PLAN SELECT * FROM trx_items WHERE trx_id IN (SELECT id FROM trx WHERE date = '2026-06-06')")).map((r) => r.detail).join(' | ');
+  assert.match(plan2, /idx_items_trx|idx_trx_date/, plan2);
 });

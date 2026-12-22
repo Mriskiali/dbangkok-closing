@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Alert, StyleSheet, useWindowDimensions } from 'react-native';
-import { addTrx, dayStats } from '../db.js';
+import { addTrx, deleteTrx, dayStats } from '../db.js';
 import { rp, onlyNum } from '../format.js';
 import { C, ui, money } from '../theme.js';
 import { Icon, Btn, MoneyInput, Avatar, Empty, Seg } from '../components.js';
@@ -11,13 +11,13 @@ const PAY = [
   { key: 'QRIS', label: 'QRIS', icon: 'qr-code-outline' },
 ];
 
-export default function Kasir({ db, menu, rev, bump, todayKey, goMenu }) {
+export default function Kasir({ db, menu, rev, bump, todayKey, dayStartHour = 0, goMenu }) {
   const { width } = useWindowDimensions();
   const [cart, setCart] = useState({});
   const [pay, setPay] = useState('Tunai');
   const [recv, setRecv] = useState('');
   const [stats, setStats] = useState({ n: 0, omzet: 0 });
-  const [flash, setFlash] = useState('');
+  const [flash, setFlash] = useState(null); // { text, id }
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -30,7 +30,7 @@ export default function Kasir({ db, menu, rev, bump, todayKey, goMenu }) {
 
   useEffect(() => {
     if (!flash) return undefined;
-    const t = setTimeout(() => setFlash(''), 3500);
+    const t = setTimeout(() => setFlash(null), 6000);
     return () => clearTimeout(t);
   }, [flash]);
 
@@ -51,14 +51,26 @@ export default function Kasir({ db, menu, rev, bump, todayKey, goMenu }) {
     setSaving(true);
     try {
       const received = pay === 'Tunai' && recv !== '' ? recvNum : total;
-      await addTrx(db, { items, pay, received });
+      const id = await addTrx(db, { items, pay, received, dayStartHour });
       reset();
-      setFlash(pay === 'Tunai' && received > total ? 'Tersimpan. Kembalian ' + rp(received - total) : 'Transaksi tersimpan');
+      setFlash({ id, text: pay === 'Tunai' && received > total ? 'Tersimpan. Kembalian ' + rp(received - total) : 'Transaksi tersimpan' });
       bump();
     } catch (e) {
       Alert.alert('Transaksi belum tersimpan', String((e && e.message) || e) + '\n\nCoba simpan lagi.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const undo = async () => {
+    const f = flash;
+    if (!f) return;
+    setFlash(null);
+    try {
+      await deleteTrx(db, f.id);
+      bump();
+    } catch (e) {
+      Alert.alert('Belum bisa dibatalkan', String((e && e.message) || e) + '\n\nHapus lewat tab Closing, Daftar transaksi.');
     }
   };
 
@@ -79,9 +91,12 @@ export default function Kasir({ db, menu, rev, bump, todayKey, goMenu }) {
       </View>
 
       {!!flash && (
-        <View style={s.toast} pointerEvents="none">
+        <View style={s.toast}>
           <Icon name="checkmark-circle" size={22} color={C.mango} style={{ marginRight: 8 }} />
-          <Text style={s.toastText}>{flash}</Text>
+          <Text style={[s.toastText, { flex: 1 }]}>{flash.text}</Text>
+          <TouchableOpacity onPress={undo} accessibilityRole="button" style={s.undo}>
+            <Text style={s.undoText}>Batalkan</Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -111,7 +126,7 @@ export default function Kasir({ db, menu, rev, bump, todayKey, goMenu }) {
                   <View style={s.tileFoot}>
                     <Text style={s.tilePrice}>{rp(m.price)}</Text>
                     {q > 0 && (
-                      <TouchableOpacity onPress={() => change(m.id, -1)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={s.minus}>
+                      <TouchableOpacity onPress={() => change(m.id, -1)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={s.minus}>
                         <Icon name="remove" size={20} color={C.ink} />
                       </TouchableOpacity>
                     )}
@@ -188,23 +203,25 @@ const s = StyleSheet.create({
   stripValue: { fontSize: 24, color: C.ink, ...money },
   stripPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.mangoSoft, borderRadius: 20, paddingVertical: 7, paddingHorizontal: 12 },
   stripPillText: { color: C.ink, fontWeight: '800', fontSize: 13 },
-  toast: { position: 'absolute', top: 70, left: 14, right: 14, zIndex: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: C.ink, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14 },
+  toast: { position: 'absolute', top: 70, left: 14, right: 14, zIndex: 10, elevation: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: C.ink, borderRadius: 14, paddingVertical: 6, paddingLeft: 14, paddingRight: 6 },
   toastText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  undo: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 10, backgroundColor: C.mango, marginLeft: 8 },
+  undoText: { color: C.ink, fontWeight: '800', fontSize: 14 },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   tile: { backgroundColor: '#fff', borderRadius: 18, borderWidth: 2, borderColor: C.line, padding: 12, minHeight: 138 },
   tileOn: { backgroundColor: C.mangoSoft, borderColor: C.mango },
   badge: { position: 'absolute', top: 10, right: 10, minWidth: 30, height: 30, borderRadius: 15, paddingHorizontal: 8, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: '#fff', fontSize: 16, ...money },
   tileName: { fontSize: 16, fontWeight: '800', color: C.text, marginTop: 10, minHeight: 20, letterSpacing: -0.2 },
-  tileFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, minHeight: 34 },
+  tileFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, minHeight: 40 },
   tilePrice: { fontSize: 19, color: C.ink, ...money },
-  minus: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#fff', borderWidth: 1.5, borderColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  minus: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1.5, borderColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   panel: { backgroundColor: '#fff', paddingHorizontal: 14, paddingTop: 14, paddingBottom: 12, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: 1, borderLeftWidth: 1, borderRightWidth: 1, borderColor: C.line },
   total: { fontSize: 30, color: C.ink, ...money },
-  clear: { flexDirection: 'row', alignItems: 'center', padding: 8 },
+  clear: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, minHeight: 44 },
   label: { fontSize: 14, fontWeight: '700', color: C.text, marginBottom: 6 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 10, marginBottom: 8 },
-  chip: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1.5, borderColor: C.ink, marginRight: 8, marginBottom: 6, backgroundColor: '#fff' },
+  chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 20, borderWidth: 1.5, borderColor: C.ink, marginRight: 8, marginBottom: 6, backgroundColor: '#fff' },
   chipText: { color: C.ink, fontWeight: '800', fontSize: 14 },
   result: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14 },
   resultLabel: { fontSize: 15, fontWeight: '800' },

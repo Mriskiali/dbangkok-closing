@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Image, TouchableOpacity, KeyboardAvoidingView, Keyboard, ActivityIndicator, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as SQLite from 'expo-sqlite';
 
 import { initDb, getSettings, listMenu, DEFAULT_BUSINESS_NAME } from './src/db.js';
-import { dateKey, prettyDate } from './src/format.js';
+import { businessDate, prettyDate } from './src/format.js';
 import { C } from './src/theme.js';
 import { Icon } from './src/components.js';
 import Kasir from './src/screens/Kasir.js';
@@ -14,6 +14,9 @@ import Closing from './src/screens/Closing.js';
 import Laporan from './src/screens/Laporan.js';
 import Menu from './src/screens/Menu.js';
 import Pengaturan from './src/screens/Pengaturan.js';
+
+// Font ikon tidak boleh menahan aplikasi terlalu lama
+const withTimeout = (p, ms) => Promise.race([p, new Promise((resolve) => setTimeout(resolve, ms))]);
 
 const TABS = [
   { key: 'kasir', label: 'Kasir', on: 'cart', off: 'cart-outline' },
@@ -40,7 +43,9 @@ function Root() {
   const [rev, setRev] = useState(0); // naik setiap ada perubahan data
   const [epoch, setEpoch] = useState(0); // naik kalau data diganti besar-besaran (import/hapus)
   const [tab, setTab] = useState('kasir');
-  const [viewDate, setViewDate] = useState(dateKey(new Date()));
+  const [viewDateRaw, setViewDateRaw] = useState(null); // null = ikut hari ini
+  const [attempt, setAttempt] = useState(0);
+  const [clock, setClock] = useState(() => Date.now());
   const [kbOpen, setKbOpen] = useState(false);
 
   useEffect(() => {
@@ -48,7 +53,7 @@ function Root() {
     (async () => {
       try {
         // Font ikon dimuat dulu supaya ikon tidak berkedip kosong saat pertama dibuka
-        const [d] = await Promise.all([SQLite.openDatabaseAsync('kasir.db'), Ionicons.loadFont().catch(() => {})]);
+        const [d] = await Promise.all([SQLite.openDatabaseAsync('kasir.db'), withTimeout(Ionicons.loadFont().catch(() => {}), 3000)]);
         await initDb(d);
         if (alive) setDb(d);
       } catch (e) {
@@ -58,7 +63,7 @@ function Root() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     if (!db) return undefined;
@@ -90,7 +95,16 @@ function Root() {
     setRev((r) => r + 1);
   }, []);
 
-  const todayKey = dateKey(new Date());
+  // Jam sekarang diperbarui tiap menit supaya tanggal ikut ganti kalau aplikasi dibiarkan terbuka semalaman
+  useEffect(() => {
+    const t = setInterval(() => setClock(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, []);
+
+  const dayStartHour = Math.min(6, Math.max(0, parseInt(settings.day_start_hour, 10) || 0));
+  const todayKey = businessDate(clock, dayStartHour);
+  const viewDate = viewDateRaw && viewDateRaw <= todayKey ? viewDateRaw : todayKey;
+  const setViewDate = useCallback((d) => setViewDateRaw(d), []);
   const bizName = settings.business_name || DEFAULT_BUSINESS_NAME;
   const goKasir = useCallback(() => setTab('kasir'), []);
   const goMenu = useCallback(() => setTab('menu'), []);
@@ -103,6 +117,15 @@ function Root() {
         <Text style={{ fontSize: 18, fontWeight: '800', color: C.text, marginTop: 10 }}>Database tidak bisa dibuka</Text>
         <Text style={{ color: C.muted, textAlign: 'center', marginTop: 6 }}>Tutup aplikasi lalu buka lagi. Kalau masih gagal, kabari pembuat aplikasi dengan pesan ini:</Text>
         <Text style={{ color: C.chili, textAlign: 'center', marginTop: 8 }}>{err}</Text>
+        <TouchableOpacity
+          style={s.retry}
+          onPress={() => {
+            setErr('');
+            setAttempt((a) => a + 1);
+          }}
+        >
+          <Text style={{ color: C.ink, fontWeight: '800', fontSize: 16 }}>Coba lagi</Text>
+        </TouchableOpacity>
       </View>
     );
   } else if (!db) {
@@ -112,7 +135,7 @@ function Root() {
       </View>
     );
   } else if (tab === 'kasir') {
-    body = <Kasir db={db} menu={menu} rev={rev} bump={bump} todayKey={todayKey} goMenu={goMenu} />;
+    body = <Kasir db={db} menu={menu} rev={rev} bump={bump} todayKey={todayKey} dayStartHour={dayStartHour} goMenu={goMenu} />;
   } else if (tab === 'closing') {
     body = (
       <Closing
@@ -132,9 +155,10 @@ function Root() {
       <Laporan
         db={db}
         rev={rev}
+        todayKey={todayKey}
         goKasir={goKasir}
         openDay={(d) => {
-          setViewDate(d);
+          setViewDateRaw(d);
           setTab('closing');
         }}
       />
@@ -184,6 +208,7 @@ const s = StyleSheet.create({
   logo: { width: 40, height: 40, borderRadius: 11, marginRight: 12 },
   hTitle: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
   hDate: { color: '#A9D8BF', fontSize: 13, marginTop: 1 },
+  retry: { marginTop: 18, minHeight: 48, paddingHorizontal: 28, borderRadius: 14, backgroundColor: C.mango, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },
   tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line, paddingTop: 6 },
   tabItem: { flex: 1, alignItems: 'center' },

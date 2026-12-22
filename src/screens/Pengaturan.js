@@ -27,6 +27,8 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
   const [biz, setBiz] = useState(settings.business_name || DEFAULT_BUSINESS_NAME);
   const [n, setN] = useState(0);
   const [busy, setBusy] = useState(false);
+  const startHour = Math.min(6, Math.max(0, parseInt(settings.day_start_hour, 10) || 0));
+  const onStartHour = (h) => setSetting(db, 'day_start_hour', h).then(bump).catch((e) => Alert.alert('Belum berhasil', errMsg(e)));
 
   useEffect(() => {
     let alive = true;
@@ -120,6 +122,21 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
         </Field>
       </View>
 
+      <SectionTitle title="Pergantian hari" hint="Kalau jualan sampai lewat tengah malam, pilih jam 4 supaya penjualan jam 00:30 masuk ke hari yang sama." />
+      <View style={ui.card}>
+        <Text style={s.chipLabel}>Hari baru dimulai jam</Text>
+        <View style={s.hours}>
+          {[0, 1, 2, 3, 4, 5, 6].map((h) => {
+            const on = h === startHour;
+            return (
+              <TouchableOpacity key={h} accessibilityRole="button" style={[s.hourChip, on && s.hourOn]} onPress={() => onStartHour(h)}>
+                <Text style={[s.hourText, on && { color: '#fff' }]}>{h === 0 ? '00:00' : '0' + h + ':00'}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
       <SectionTitle title="Data dan backup" hint="Semua data tersimpan di HP ini dan jalan tanpa internet." />
       <View style={[s.status, lastText ? { backgroundColor: C.guavaSoft } : { backgroundColor: C.mangoSoft }]}>
         <Icon name={lastText ? 'shield-checkmark-outline' : 'alert-circle-outline'} size={26} color={lastText ? C.guava : C.mangoDeep} style={{ marginRight: 12 }} />
@@ -141,7 +158,7 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
         <Row icon="trash-outline" title="Hapus semua transaksi" sub="Menu dan nama usaha tidak ikut terhapus" onPress={doWipe} disabled={busy} color={C.chili} last />
       </View>
 
-      <Text style={[ui.sub, { textAlign: 'center', marginTop: 26 }]}>Kasir Closing v1.2, database SQLite di HP</Text>
+      <Text style={[ui.sub, { textAlign: 'center', marginTop: 26 }]}>Kasir Closing v1.3, database SQLite di HP</Text>
     </ScrollView>
   );
 }
@@ -151,5 +168,10 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14 },
   rowLine: { borderBottomWidth: 1, borderBottomColor: C.line },
   rowIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: C.guavaSoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  chipLabel: { fontSize: 14, fontWeight: '700', color: C.text, marginBottom: 8 },
+  hours: { flexDirection: 'row', flexWrap: 'wrap' },
+  hourChip: { minHeight: 44, minWidth: 68, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1.5, borderColor: C.ink, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', marginRight: 8, marginBottom: 8 },
+  hourOn: { backgroundColor: C.ink },
+  hourText: { color: C.ink, fontWeight: '800', fontSize: 14 },
   rowTitle: { fontSize: 16, fontWeight: '700', color: C.text },
 });

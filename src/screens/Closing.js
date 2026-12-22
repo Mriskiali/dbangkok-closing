@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Alert, Share, StyleSheet } from 'react-native';
-import { listTrx, getDaily, listExpenses, setModal, setCounted, addExpense, deleteExpense, deleteTrx } from '../db.js';
+import { listTrx, getDaily, listExpenses, setModal, setCounted, setNote, addExpense, deleteExpense, deleteTrx } from '../db.js';
 import { rp, onlyNum, prettyDate, timeStr, dateKey, parseKey } from '../format.js';
 import { C, ui, money } from '../theme.js';
-import { Icon, Btn, Input, MoneyInput, Field, Step, Empty } from '../components.js';
+import { Icon, IconBtn, Btn, Input, MoneyInput, Field, Step, Empty } from '../components.js';
 
 // Parent memberi `key` = tanggal + epoch, jadi komponen ini di-mount ulang kalau tanggal ganti
 // atau data habis di-import. Isian modal/uang laci disimpan lokal dan langsung ditulis ke DB setiap mengetik.
@@ -12,6 +12,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
   const [exps, setExps] = useState([]);
   const [modalTxt, setModalTxt] = useState('');
   const [countedTxt, setCountedTxt] = useState('');
+  const [noteTxt, setNoteTxt] = useState('');
   const [expLabel, setExpLabel] = useState('');
   const [expAmt, setExpAmt] = useState('');
   const [showTrx, setShowTrx] = useState(false);
@@ -28,6 +29,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
           inited.current = true;
           setModalTxt(d.modal ? String(d.modal) : '');
           setCountedTxt(d.counted != null ? String(d.counted) : '');
+          setNoteTxt(d.note || '');
         }
       })
       .catch(() => {});
@@ -75,6 +77,11 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
     setCounted(db, viewDate, t === '' ? null : onlyNum(t)).catch(() => {});
   };
 
+  const onNote = (t) => {
+    setNoteTxt(t);
+    setNote(db, viewDate, t).catch(() => {});
+  };
+
   const addExp = async () => {
     const amount = onlyNum(expAmt);
     if (!amount) return;
@@ -119,9 +126,12 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
       L.push('Selisih          : ' + (selisih === 0 ? 'pas' : (selisih > 0 ? 'lebih ' : 'kurang ') + rp(Math.abs(selisih))));
     }
     L.push('Pendapatan bersih: ' + rp(bersih));
+    if (noteTxt.trim()) L.push('Catatan          : ' + noteTxt.trim());
     try {
       await Share.share({ message: L.join('\n') });
-    } catch (e) {}
+    } catch (_e) {
+      // pengguna menutup menu bagikan
+    }
   };
 
   return (
@@ -133,7 +143,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
         <View style={{ flex: 1, alignItems: 'center' }}>
           <Text style={s.dateText}>{prettyDate(viewDate)}</Text>
           {!isToday && (
-            <TouchableOpacity onPress={() => setViewDate(todayKey)}>
+            <TouchableOpacity onPress={() => setViewDate(todayKey)} hitSlop={{ top: 10, bottom: 10, left: 14, right: 14 }}>
               <Text style={s.dateBack}>Kembali ke hari ini</Text>
             </TouchableOpacity>
           )}
@@ -200,9 +210,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
             <View style={ui.row}>
               <Text style={{ flex: 1, fontSize: 16, color: C.text }}>{e.label}</Text>
               <Text style={[s.amount, { marginRight: 10 }]}>{rp(e.amount)}</Text>
-              <TouchableOpacity onPress={() => delExp(e.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Icon name="close-circle" size={22} color={C.faint} />
-              </TouchableOpacity>
+              <IconBtn name="close-circle" color={C.muted} label={'Hapus pengeluaran ' + e.label} onPress={() => delExp(e.id)} style={{ marginRight: -8 }} />
             </View>
           </View>
         ))}
@@ -232,6 +240,16 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
         </View>
         <Field label="Uang di laci sekarang" hint="Hitung uang tunai di laci setelah tutup. QRIS tidak dihitung karena masuk rekening." style={{ marginTop: 14 }}>
           <MoneyInput value={countedTxt} onChange={onCounted} placeholder="Contoh: 250.000" />
+        </Field>
+        <Field label="Catatan closing (opsional)" hint="Tersimpan otomatis dan ikut di rekap yang dibagikan." style={{ marginTop: 14 }}>
+          <Input
+            placeholder="Contoh: selisih karena kembalian kurang Rp 1.000"
+            value={noteTxt}
+            onChangeText={onNote}
+            multiline
+            maxLength={300}
+            style={{ minHeight: 64, paddingTop: 12, textAlignVertical: 'top' }}
+          />
         </Field>
         {selisih != null && (
           <View style={[s.verdict, { backgroundColor: selisih === 0 ? C.guavaSoft : C.chiliSoft }]}>
@@ -282,9 +300,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
                   <Text style={ui.sub}>{t.items.map((i) => i.name + ' x' + i.qty).join(', ')}</Text>
                 </View>
                 <Text style={[s.amount, { marginRight: 10 }]}>{rp(t.total)}</Text>
-                <TouchableOpacity onPress={() => delTrx(t.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                  <Icon name="trash-outline" size={20} color={C.chili} />
-                </TouchableOpacity>
+                <IconBtn name="trash-outline" color={C.chili} size={20} label="Hapus transaksi" onPress={() => delTrx(t.id)} style={{ marginRight: -8 }} />
               </View>
             </View>
           ))}
@@ -311,5 +327,5 @@ const s = StyleSheet.create({
   amount: { fontSize: 17, color: C.text, ...money },
   calc: { backgroundColor: C.paper, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: C.line },
   verdict: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, padding: 12 },
-  trxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 10, paddingHorizontal: 2, minHeight: 40 },
+  trxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 10, paddingHorizontal: 2, minHeight: 48 },
 });
