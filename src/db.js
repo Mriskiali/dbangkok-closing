@@ -126,7 +126,7 @@ export const deleteMenu = (db, id) => db.runAsync('DELETE FROM menu WHERE id = ?
 
 // ---------------------------------------------------------------- transaksi
 
-export async function addTrx(db, { items, pay, received, dayStartHour = 0 }) {
+export async function addTrx(db, { items, pay, received, dayStartMin = 0 }) {
   const now = Date.now();
   const id = `${now}-${Math.random().toString(36).slice(2, 6)}`;
   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
@@ -134,7 +134,7 @@ export async function addTrx(db, { items, pay, received, dayStartHour = 0 }) {
     await db.runAsync('INSERT INTO trx (id, ts, date, pay, total, received) VALUES (?, ?, ?, ?, ?, ?)', [
       id,
       now,
-      businessDate(now, dayStartHour),
+      businessDate(now, dayStartMin),
       pay,
       total,
       received || 0,

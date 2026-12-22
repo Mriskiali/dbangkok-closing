@@ -6,9 +6,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as SQLite from 'expo-sqlite';
 
 import { initDb, getSettings, listMenu, DEFAULT_BUSINESS_NAME } from './src/db.js';
-import { businessDate, prettyDate } from './src/format.js';
+import { businessDate, dayStartMinutes, prettyDate } from './src/format.js';
 import { C } from './src/theme.js';
-import { Icon } from './src/components.js';
+import { Icon, DialogHost } from './src/components.js';
 import Kasir from './src/screens/Kasir.js';
 import Closing from './src/screens/Closing.js';
 import Laporan from './src/screens/Laporan.js';
@@ -101,8 +101,8 @@ function Root() {
     return () => clearInterval(t);
   }, []);
 
-  const dayStartHour = Math.min(6, Math.max(0, parseInt(settings.day_start_hour, 10) || 0));
-  const todayKey = businessDate(clock, dayStartHour);
+  const dayStartMin = dayStartMinutes(settings);
+  const todayKey = businessDate(clock, dayStartMin);
   const viewDate = viewDateRaw && viewDateRaw <= todayKey ? viewDateRaw : todayKey;
   const setViewDate = useCallback((d) => setViewDateRaw(d), []);
   const bizName = settings.business_name || DEFAULT_BUSINESS_NAME;
@@ -135,7 +135,7 @@ function Root() {
       </View>
     );
   } else if (tab === 'kasir') {
-    body = <Kasir db={db} menu={menu} rev={rev} bump={bump} todayKey={todayKey} dayStartHour={dayStartHour} goMenu={goMenu} />;
+    body = <Kasir db={db} menu={menu} rev={rev} bump={bump} todayKey={todayKey} dayStartMin={dayStartMin} goMenu={goMenu} />;
   } else if (tab === 'closing') {
     body = (
       <Closing
@@ -166,52 +166,48 @@ function Root() {
   } else if (tab === 'menu') {
     body = <Menu key={'menu-' + epoch} db={db} menu={menu} bump={bump} />;
   } else {
-    body = <Pengaturan key={'set-' + epoch} db={db} settings={settings} rev={rev} bump={bump} dataChanged={dataChanged} />;
+    body = <Pengaturan key={'set-' + epoch} db={db} settings={settings} rev={rev} bump={bump} dataChanged={dataChanged} dayStartMin={dayStartMin} />;
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: C.paper }}>
-      <StatusBar style="light" />
-      <View style={[s.header, { paddingTop: insets.top + 10 }]}>
+      <StatusBar style="dark" />
+      <View style={[s.header, { paddingTop: insets.top + 6 }]}>
         <Image source={require('./assets/icon.png')} style={s.logo} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.hTitle} numberOfLines={1}>
-            {bizName}
-          </Text>
-          <Text style={s.hDate}>{prettyDate(todayKey)}</Text>
-        </View>
+        <Text style={s.hTitle} numberOfLines={1}>
+          {bizName}
+        </Text>
+        <Text style={s.hDate}>{prettyDate(todayKey)}</Text>
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <View style={{ flex: 1 }}>{body}</View>
         {!kbOpen && (
-          <View style={[s.tabBar, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+          <View style={[s.tabBar, { paddingBottom: Math.max(insets.bottom, 4) }]}>
             {TABS.map((t) => {
               const on = tab === t.key;
               return (
-                <TouchableOpacity key={t.key} style={s.tabItem} onPress={() => setTab(t.key)} activeOpacity={0.7}>
-                  <View style={[s.pill, on && { backgroundColor: C.mangoSoft }]}>
-                    <Icon name={on ? t.on : t.off} size={22} color={on ? C.ink : C.muted} />
-                  </View>
-                  <Text style={[s.tabText, on && { color: C.ink, fontWeight: '800' }]}>{t.label}</Text>
+                <TouchableOpacity key={t.key} style={s.tabItem} onPress={() => setTab(t.key)} activeOpacity={0.6} accessibilityRole="button">
+                  <Icon name={on ? t.on : t.off} size={24} color={on ? C.ink : C.faint} />
+                  <Text style={[s.tabText, on && { color: C.ink, fontWeight: '700' }]}>{t.label}</Text>
                 </TouchableOpacity>
               );
             })}
           </View>
         )}
       </KeyboardAvoidingView>
+      <DialogHost />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  header: { backgroundColor: C.ink, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center' },
-  logo: { width: 40, height: 40, borderRadius: 11, marginRight: 12 },
-  hTitle: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
-  hDate: { color: '#A9D8BF', fontSize: 13, marginTop: 1 },
-  retry: { marginTop: 18, minHeight: 48, paddingHorizontal: 28, borderRadius: 14, backgroundColor: C.mango, alignItems: 'center', justifyContent: 'center' },
+  header: { backgroundColor: '#fff', paddingHorizontal: 14, paddingBottom: 8, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#CDD1CB' },
+  logo: { width: 28, height: 28, borderRadius: 8, marginRight: 9 },
+  hTitle: { flex: 1, color: C.text, fontSize: 17, fontWeight: '700', letterSpacing: -0.4 },
+  hDate: { color: C.muted, fontSize: 12.5, fontWeight: '600', marginLeft: 8 },
+  retry: { marginTop: 18, minHeight: 48, paddingHorizontal: 28, borderRadius: 12, backgroundColor: C.mango, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },
-  tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line, paddingTop: 6 },
-  tabItem: { flex: 1, alignItems: 'center' },
-  pill: { width: 56, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  tabText: { fontSize: 12, color: C.muted, fontWeight: '600', marginTop: 2, marginBottom: 2 },
+  tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#CDD1CB', paddingTop: 6 },
+  tabItem: { flex: 1, alignItems: 'center', minHeight: 44 },
+  tabText: { fontSize: 10.5, color: C.faint, fontWeight: '600', marginTop: 2, letterSpacing: 0.1 },
 });

@@ -18,10 +18,22 @@ export const onlyNum = (s) => {
 
 export const dateKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
-// Tanggal "hari buka" dari sebuah waktu. startHour = jam ganti hari (0 = tengah malam).
-// Contoh startHour 4: penjualan jam 00:30 tetap dihitung ke hari sebelumnya.
-export const businessDate = (ms = Date.now(), startHour = 0) =>
-  dateKey(new Date(ms - (Number(startHour) || 0) * 3600000));
+// Tanggal "hari buka" dari sebuah waktu. startMin = menit sejak tengah malam saat hari baru dimulai
+// (0 = tengah malam). Contoh 270 (04:30): penjualan jam 00:30 tetap dihitung ke hari sebelumnya.
+export const businessDate = (ms = Date.now(), startMin = 0) =>
+  dateKey(new Date(ms - (Number(startMin) || 0) * 60000));
+
+export const MAX_DAY_START = 12 * 60; // paling lambat jam 12:00
+
+// Baca pengaturan jam ganti hari. Pengaturan lama (day_start_hour, dalam jam) tetap dipahami.
+export const dayStartMinutes = (settings) => {
+  const s = settings || {};
+  let v = parseInt(s.day_start_min, 10);
+  if (isNaN(v)) v = (parseInt(s.day_start_hour, 10) || 0) * 60;
+  return Math.min(MAX_DAY_START, Math.max(0, v));
+};
+
+export const minToHHMM = (m) => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
 
 export const parseKey = (k) => {
   const [y, m, d] = k.split('-').map(Number);
@@ -100,3 +112,19 @@ export const emojiFor = (name) => {
 };
 
 export const initialOf = (name) => (String(name || '').trim()[0] || '?').toUpperCase();
+
+// Angka ringkas buat sumbu grafik: 18000 -> "18rb", 1250000 -> "1,25jt"
+export const compactRp = (n) => {
+  const v = Math.round(Number(n) || 0);
+  if (v >= 1000000) return String(Math.round((v / 1000000) * 100) / 100).replace('.', ',') + 'jt';
+  if (v >= 1000) return String(Math.round((v / 1000) * 10) / 10).replace('.', ',') + 'rb';
+  return String(v);
+};
+
+// Batas atas sumbu yang "bulat": 18.000 -> 20.000, 130.000 -> 150.000
+export const niceMax = (v) => {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+};

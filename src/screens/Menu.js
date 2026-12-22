@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, Alert } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { addMenu, updateMenu, deleteMenu } from '../db.js';
 import { onlyNum } from '../format.js';
 import { C, ui } from '../theme.js';
-import { IconBtn, Btn, Input, MoneyInput, Field, Avatar, Empty, SectionTitle } from '../components.js';
+import { IconBtn, Btn, Input, MoneyInput, Field, Avatar, Empty, SectionTitle, alert } from '../components.js';
 
 function MenuRow({ item, db, bump }) {
   const [name, setName] = useState(item.name);
@@ -28,15 +28,15 @@ function MenuRow({ item, db, bump }) {
   };
 
   const del = () =>
-    Alert.alert('Hapus menu ' + item.name + '?', 'Menu dihapus dari daftar. Riwayat penjualan yang sudah tercatat tetap aman.', [
+    alert('Hapus menu ' + item.name + '?', 'Menu dihapus dari daftar. Riwayat penjualan yang sudah tercatat tetap aman.', [
       { text: 'Batal', style: 'cancel' },
       { text: 'Hapus', style: 'destructive', onPress: () => deleteMenu(db, item.id).then(bump).catch(() => {}) },
     ]);
 
   return (
-    <View style={[ui.card, { marginBottom: 10 }]}>
+    <View style={[ui.card, { marginBottom: 8, padding: 12 }]}>
       <View style={ui.row}>
-        <Avatar name={name} size={44} />
+        <Avatar name={name} size={40} />
         <Input style={{ flex: 1, marginLeft: 10 }} value={name} onChangeText={onName} onBlur={restoreName} placeholder="Nama menu" />
         <IconBtn name="trash-outline" color={C.chili} label={'Hapus menu ' + item.name} onPress={del} style={{ marginLeft: 4 }} />
       </View>
@@ -58,7 +58,7 @@ export default function Menu({ db, menu, bump }) {
       setPrice('');
       bump();
     } catch (e) {
-      Alert.alert('Menu belum tersimpan', String((e && e.message) || e) + '\n\nCoba tambah lagi.');
+      alert('Menu belum tersimpan', String((e && e.message) || e) + '\n\nCoba tambah lagi.', [{ text: 'OK' }], { tone: 'bad' });
     }
   };
 

@@ -7,7 +7,7 @@ import {
   listExpenses, addExpense, deleteExpense, monthReport, exportAll, exportCsv, setNote, SCHEMA_VERSION,
   parseBackup, importAll, wipeTransactions,
 } from '../src/db.js';
-import { onlyNum, rp, csvCell, groupDigits, emojiFor, initialOf, businessDate, dateKey, shiftMonth, monthKey } from '../src/format.js';
+import { onlyNum, rp, csvCell, groupDigits, emojiFor, initialOf, businessDate, compactRp, niceMax, dayStartMinutes, minToHHMM, dateKey, shiftMonth, monthKey } from '../src/format.js';
 
 // Adapter: bikin DatabaseSync (node:sqlite) terlihat seperti API async expo-sqlite
 function makeDb() {
@@ -311,20 +311,25 @@ test('backup lama (tanpa field note) tetap bisa di-import', async () => {
 test('jam ganti hari: penjualan lewat tengah malam masuk hari sebelumnya', () => {
   const at = (h, m) => new Date(2026, 11, 22, h, m).getTime();
   assert.equal(businessDate(at(0, 30), 0), '2026-12-22');
-  assert.equal(businessDate(at(0, 30), 4), '2026-12-21');
-  assert.equal(businessDate(at(3, 59), 4), '2026-12-21');
-  assert.equal(businessDate(at(4, 0), 4), '2026-12-22');
-  assert.equal(businessDate(at(23, 59), 4), '2026-12-22');
-  assert.equal(businessDate(new Date(2027, 0, 1, 1, 0).getTime(), 4), '2026-12-31', 'lintas tahun');
-  assert.equal(businessDate(at(12, 0), '4'), '2026-12-22', 'nilai dari pengaturan berupa string');
+  assert.equal(businessDate(at(0, 30), 240), '2026-12-21');
+  assert.equal(businessDate(at(3, 59), 240), '2026-12-21');
+  assert.equal(businessDate(at(4, 0), 240), '2026-12-22');
+  assert.equal(businessDate(at(23, 59), 240), '2026-12-22');
+  // menit bebas, bukan cuma jam bulat
+  assert.equal(businessDate(at(3, 29), 210), '2026-12-21');
+  assert.equal(businessDate(at(3, 30), 210), '2026-12-22');
+  assert.equal(businessDate(at(0, 0), 1), '2026-12-21');
+  assert.equal(businessDate(at(0, 1), 1), '2026-12-22');
+  assert.equal(businessDate(new Date(2027, 0, 1, 1, 0).getTime(), 240), '2026-12-31', 'lintas tahun');
+  assert.equal(businessDate(at(12, 0), '240'), '2026-12-22', 'nilai dari pengaturan berupa string');
   assert.equal(businessDate(at(12, 0), undefined), '2026-12-22');
 });
 
 test('addTrx memakai jam ganti hari', async () => {
   const db = await fresh();
-  const id = await addTrx(db, { items: [{ name: 'A', price: 1000, qty: 1 }], pay: 'Tunai', received: 0, dayStartHour: 24 });
+  const id = await addTrx(db, { items: [{ name: 'A', price: 1000, qty: 1 }], pay: 'Tunai', received: 0, dayStartMin: 24 * 60 });
   const t = await db.getFirstAsync('SELECT date FROM trx WHERE id = ?', [id]);
-  assert.equal(t.date, businessDate(Date.now(), 24));
+  assert.equal(t.date, businessDate(Date.now(), 24 * 60));
   assert.notEqual(t.date, dateKey(new Date()));
 });
 
@@ -460,4 +465,35 @@ test('performa: 5.000 transaksi, semua operasi utama < 400 ms dan memakai indeks
   assert.match(plan, /idx_trx_date/, 'laporan bulanan harus memakai indeks tanggal: ' + plan);
   const plan2 = (await db.getAllAsync("EXPLAIN QUERY PLAN SELECT * FROM trx_items WHERE trx_id IN (SELECT id FROM trx WHERE date = '2026-06-06')")).map((r) => r.detail).join(' | ');
   assert.match(plan2, /idx_items_trx|idx_trx_date/, plan2);
+});
+
+test('dayStartMinutes: baca pengaturan baru, pengaturan lama, dan nilai ngawur', () => {
+  assert.equal(dayStartMinutes({}), 0);
+  assert.equal(dayStartMinutes(undefined), 0);
+  assert.equal(dayStartMinutes({ day_start_min: '210' }), 210);
+  assert.equal(dayStartMinutes({ day_start_hour: '4' }), 240, 'pengaturan versi 1.3 (jam) tetap jalan');
+  assert.equal(dayStartMinutes({ day_start_hour: '4', day_start_min: '30' }), 30, 'yang baru menang');
+  assert.equal(dayStartMinutes({ day_start_min: '-5' }), 0);
+  assert.equal(dayStartMinutes({ day_start_min: '99999' }), 720);
+  assert.equal(dayStartMinutes({ day_start_min: 'abc' }), 0);
+  assert.equal(minToHHMM(0), '00:00');
+  assert.equal(minToHHMM(210), '03:30');
+  assert.equal(minToHHMM(719), '11:59');
+});
+
+test('sumbu grafik: niceMax dan compactRp', () => {
+  assert.equal(niceMax(0), 1);
+  assert.equal(niceMax(18000), 20000);
+  assert.equal(niceMax(20000), 20000);
+  assert.equal(niceMax(20001), 25000);
+  assert.equal(niceMax(81000), 100000);
+  assert.equal(niceMax(130000), 150000);
+  assert.equal(niceMax(7), 8);
+  for (const v of [1, 999, 1000, 18000, 123456, 9999999]) assert.ok(niceMax(v) >= v && niceMax(v) <= v * 2, 'niceMax ' + v);
+  assert.equal(compactRp(0), '0');
+  assert.equal(compactRp(500), '500');
+  assert.equal(compactRp(18000), '18rb');
+  assert.equal(compactRp(12500), '12,5rb');
+  assert.equal(compactRp(1000000), '1jt');
+  assert.equal(compactRp(1250000), '1,25jt');
 });

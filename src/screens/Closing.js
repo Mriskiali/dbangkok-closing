@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, Share, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Share, StyleSheet } from 'react-native';
 import { listTrx, getDaily, listExpenses, setModal, setCounted, setNote, addExpense, deleteExpense, deleteTrx } from '../db.js';
 import { rp, onlyNum, prettyDate, timeStr, dateKey, parseKey } from '../format.js';
-import { C, ui, money } from '../theme.js';
-import { Icon, IconBtn, Btn, Input, MoneyInput, Field, Step, Empty } from '../components.js';
+import { C, R, ui, money } from '../theme.js';
+import { Icon, IconBtn, Btn, Input, MoneyInput, Field, Step, Empty, alert } from '../components.js';
 
 // Parent memberi `key` = tanggal + epoch, jadi komponen ini di-mount ulang kalau tanggal ganti
 // atau data habis di-import. Isian modal/uang laci disimpan lokal dan langsung ditulis ke DB setiap mengetik.
@@ -91,12 +91,12 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
       setExpAmt('');
       bump();
     } catch (e) {
-      Alert.alert('Pengeluaran belum tersimpan', String((e && e.message) || e) + '\n\nCoba tambah lagi.');
+      alert('Pengeluaran belum tersimpan', String((e && e.message) || e) + '\n\nCoba tambah lagi.', [{ text: 'OK' }], { tone: 'bad' });
     }
   };
   const delExp = (id) => deleteExpense(db, id).then(bump).catch(() => {});
   const delTrx = (id) =>
-    Alert.alert('Hapus transaksi ini?', 'Transaksi dihapus dari rekap dan tidak bisa dikembalikan.', [
+    alert('Hapus transaksi ini?', 'Transaksi dihapus dari rekap dan tidak bisa dikembalikan.', [
       { text: 'Batal', style: 'cancel' },
       { text: 'Hapus', style: 'destructive', onPress: () => deleteTrx(db, id).then(bump).catch(() => {}) },
     ]);
@@ -264,7 +264,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
         )}
       </View>
 
-      <View style={[ui.card, { marginTop: 22, backgroundColor: C.paper }]}>
+      <View style={[ui.card, { marginTop: 18 }]}>
         <Text style={ui.title}>Hasil closing</Text>
         <View style={[ui.lineRow, { marginTop: 6 }]}>
           <Text style={{ flex: 1, fontSize: 15, color: C.muted }}>Omzet</Text>
@@ -311,21 +311,21 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
 }
 
 const s = StyleSheet.create({
-  dateNav: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 16, borderWidth: 1, borderColor: C.line, paddingVertical: 6, paddingHorizontal: 4, marginBottom: 12 },
+  dateNav: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: R.card, paddingVertical: 2, paddingHorizontal: 2, marginBottom: 10 },
   navBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  dateText: { fontSize: 16, fontWeight: '800', color: C.text },
-  dateBack: { fontSize: 12, fontWeight: '700', color: C.mangoDeep, marginTop: 2 },
-  hero: { backgroundColor: C.ink, borderRadius: 20, padding: 18 },
-  heroLabel: { color: '#A9D8BF', fontSize: 14, fontWeight: '700' },
-  heroValue: { color: C.mango, fontSize: 44, lineHeight: 50, ...money },
-  heroSub: { color: '#CFE8DB', fontSize: 14, marginBottom: 14 },
-  split: { height: 10, borderRadius: 5, overflow: 'hidden', flexDirection: 'row', marginBottom: 10 },
-  dot: { width: 10, height: 10, borderRadius: 5, marginRight: 6 },
+  dateText: { fontSize: 16, fontWeight: '700', color: C.text, letterSpacing: -0.3 },
+  dateBack: { fontSize: 12, fontWeight: '700', color: C.mangoDeep, marginTop: 1 },
+  hero: { backgroundColor: C.ink, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14 },
+  heroLabel: { color: '#9FD3B8', fontSize: 13, fontWeight: '600' },
+  heroValue: { color: C.mango, fontSize: 38, lineHeight: 44, ...money },
+  heroSub: { color: '#CFE8DB', fontSize: 13, marginBottom: 12 },
+  split: { height: 8, borderRadius: 4, overflow: 'hidden', flexDirection: 'row', marginBottom: 8 },
+  dot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
   legend: { color: '#E6F3EC', fontSize: 13, fontWeight: '600' },
-  qtyChip: { minWidth: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 8, backgroundColor: C.mangoSoft, alignItems: 'center', marginRight: 10 },
-  qtyChipText: { color: C.mangoDeep, fontSize: 15, ...money },
-  amount: { fontSize: 17, color: C.text, ...money },
-  calc: { backgroundColor: C.paper, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: C.line },
-  verdict: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, padding: 12 },
-  trxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 10, paddingHorizontal: 2, minHeight: 48 },
+  qtyChip: { minWidth: 38, paddingVertical: 3, paddingHorizontal: 8, borderRadius: 8, backgroundColor: C.mangoSoft, alignItems: 'center', marginRight: 10 },
+  qtyChipText: { color: C.mangoDeep, fontSize: 14, ...money },
+  amount: { fontSize: 16, color: C.text, ...money },
+  calc: { backgroundColor: C.paper, borderRadius: 10, padding: 12 },
+  verdict: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, padding: 12 },
+  trxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, marginBottom: 8, paddingHorizontal: 4, minHeight: 44 },
 });
