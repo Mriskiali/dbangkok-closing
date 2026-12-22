@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, TextInput, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import { addMenu, updateMenu, deleteMenu } from '../db.js';
-import { onlyNum, rp } from '../format.js';
-import { C, ui, Btn } from '../theme.js';
+import { onlyNum } from '../format.js';
+import { C, ui } from '../theme.js';
+import { Icon, Btn, Input, MoneyInput, Field, Avatar, Empty, SectionTitle } from '../components.js';
 
 function MenuRow({ item, db, bump }) {
   const [name, setName] = useState(item.name);
@@ -18,8 +19,7 @@ function MenuRow({ item, db, bump }) {
     setName(v);
     persist(v, price);
   };
-  const onPrice = (v) => {
-    const t = v.replace(/[^0-9]/g, '');
+  const onPrice = (t) => {
     setPrice(t);
     persist(name, t);
   };
@@ -28,24 +28,21 @@ function MenuRow({ item, db, bump }) {
   };
 
   const del = () =>
-    Alert.alert('Hapus menu?', item.name + ' dihapus dari daftar. Riwayat penjualan lama tetap aman.', [
+    Alert.alert('Hapus menu ' + item.name + '?', 'Menu dihapus dari daftar. Riwayat penjualan yang sudah tercatat tetap aman.', [
       { text: 'Batal', style: 'cancel' },
       { text: 'Hapus', style: 'destructive', onPress: () => deleteMenu(db, item.id).then(bump).catch(() => {}) },
     ]);
 
   return (
-    <View style={[ui.row, { marginBottom: 10 }]}>
-      <TextInput style={[ui.input, { flex: 1 }]} value={name} onChangeText={onName} onBlur={restoreName} />
-      <TextInput
-        style={[ui.input, { width: 100, marginLeft: 8, textAlign: 'right' }]}
-        keyboardType="numeric"
-        placeholder="0"
-        value={price}
-        onChangeText={onPrice}
-      />
-      <TouchableOpacity onPress={del} style={{ paddingLeft: 12, paddingVertical: 6 }}>
-        <Text style={{ color: C.danger, fontSize: 20 }}>✕</Text>
-      </TouchableOpacity>
+    <View style={[ui.card, { marginBottom: 10 }]}>
+      <View style={ui.row}>
+        <Avatar name={name} size={44} />
+        <Input style={{ flex: 1, marginLeft: 10 }} value={name} onChangeText={onName} onBlur={restoreName} placeholder="Nama menu" />
+        <TouchableOpacity onPress={del} style={{ paddingLeft: 12, paddingVertical: 8 }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Icon name="trash-outline" size={22} color={C.chili} />
+        </TouchableOpacity>
+      </View>
+      <MoneyInput style={{ marginTop: 10 }} value={price} onChange={onPrice} placeholder="Harga, contoh: 15.000" />
     </View>
   );
 }
@@ -63,33 +60,31 @@ export default function Menu({ db, menu, bump }) {
       setPrice('');
       bump();
     } catch (e) {
-      Alert.alert('Gagal menambah menu', String((e && e.message) || e));
+      Alert.alert('Menu belum tersimpan', String((e && e.message) || e) + '\n\nCoba tambah lagi.');
     }
   };
 
   return (
     <ScrollView contentContainerStyle={ui.pad} keyboardShouldPersistTaps="handled">
-      <Text style={[ui.section, { marginTop: 4 }]}>Tambah menu</Text>
       <View style={ui.card}>
-        <TextInput style={[ui.input, { marginBottom: 10 }]} placeholder="Nama menu" value={name} onChangeText={setName} />
-        <TextInput
-          style={[ui.input, { marginBottom: 10 }]}
-          placeholder="Harga (angka)"
-          keyboardType="numeric"
-          value={price}
-          onChangeText={(v) => setPrice(v.replace(/[^0-9]/g, ''))}
-        />
-        {!!price && <Text style={[ui.note, { marginTop: -4, marginBottom: 8 }]}>{rp(onlyNum(price))}</Text>}
-        <Btn title="+ Tambah" onPress={add} disabled={!name.trim()} />
+        <Text style={[ui.title, { marginBottom: 12 }]}>Tambah menu baru</Text>
+        <Field label="Nama menu">
+          <Input placeholder="Contoh: Rujak Buah" value={name} onChangeText={setName} />
+        </Field>
+        <Field label="Harga">
+          <MoneyInput value={price} onChange={setPrice} placeholder="Contoh: 15.000" />
+        </Field>
+        <Btn title="Tambah ke daftar" icon="add" onPress={add} disabled={!name.trim()} />
       </View>
 
-      <Text style={ui.section}>Daftar menu (ketik langsung untuk mengubah)</Text>
-      <View style={ui.card}>
-        {menu.length === 0 && <Text style={ui.empty}>Belum ada menu.</Text>}
-        {menu.map((m) => (
-          <MenuRow key={m.id} item={m} db={db} bump={bump} />
-        ))}
-      </View>
+      <SectionTitle title={'Daftar menu (' + menu.length + ')'} hint="Ketik langsung di kolom untuk mengubah nama atau harga. Perubahan tersimpan otomatis." />
+      {menu.length === 0 ? (
+        <View style={ui.card}>
+          <Empty icon="restaurant-outline" title="Belum ada menu" text="Isi form di atas, menu langsung muncul di tab Kasir." />
+        </View>
+      ) : (
+        menu.map((m) => <MenuRow key={m.id} item={m} db={db} bump={bump} />)
+      )}
     </ScrollView>
   );
 }

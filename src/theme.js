@@ -1,49 +1,36 @@
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
+// Palet: hijau daun tua + kuning mangga. Tombol aksi kuning dengan teks gelap supaya tetap
+// terbaca di bawah matahari. Tanpa bayangan, struktur dibentuk garis tipis.
 export const C = {
-  primary: '#2F9E44',
-  primaryDark: '#237A34',
-  primarySoft: '#E3F4E7',
-  bg: '#F3F5F3',
+  ink: '#0F3D2E',
+  ink2: '#1B5E45',
+  mango: '#FFB000',
+  mangoSoft: '#FFF1C9',
+  mangoDeep: '#8A5E00',
+  guava: '#2E9E5B',
+  guavaSoft: '#DDF3E4',
+  chili: '#D7263D',
+  chiliSoft: '#FDE7EA',
+  paper: '#F6F7F3',
   card: '#FFFFFF',
-  text: '#1B1F1D',
-  muted: '#6B7280',
-  line: '#E5E7EB',
-  danger: '#C92A2A',
-  dangerSoft: '#FDECEC',
-  warn: '#B45309',
-  ok: '#2B8A3E',
+  line: '#E2E7DF',
+  text: '#17231D',
+  muted: '#5F6F66',
+  faint: '#9AA89F',
 };
+
+// Angka harga pakai huruf condensed seperti papan harga lapak (Android). Tempat lain fallback ke font sistem.
+export const F = { num: Platform.select({ android: 'sans-serif-condensed', default: undefined }) };
+export const money = { fontFamily: F.num, fontWeight: '700', fontVariant: ['tabular-nums'] };
 
 export const ui = StyleSheet.create({
-  pad: { padding: 12, paddingBottom: 32 },
-  card: { backgroundColor: C.card, borderRadius: 12, padding: 12 },
-  section: { fontSize: 13, fontWeight: '700', color: C.muted, marginTop: 18, marginBottom: 6, marginLeft: 2, textTransform: 'uppercase', letterSpacing: 0.4 },
+  pad: { padding: 14, paddingBottom: 40 },
+  card: { backgroundColor: C.card, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: C.line },
+  title: { fontSize: 16, fontWeight: '800', color: C.text, letterSpacing: -0.2 },
+  sub: { fontSize: 13, color: C.muted, lineHeight: 18 },
   row: { flexDirection: 'row', alignItems: 'center' },
-  lineRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
-  divider: { height: 1, backgroundColor: C.line, marginVertical: 6 },
-  empty: { textAlign: 'center', color: '#9CA3AF', paddingVertical: 12 },
-  note: { fontSize: 12, color: C.muted, marginTop: 8, lineHeight: 17 },
-  input: { minWidth: 0, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15, backgroundColor: '#fff', color: C.text },
-  btn: { borderRadius: 10, paddingVertical: 13, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
-  btnText: { fontSize: 15, fontWeight: '700' },
-  btnDisabled: { opacity: 0.45 },
+  lineRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 7 },
+  divider: { height: 1, backgroundColor: C.line, marginVertical: 8 },
+  gap: { height: 14 },
 });
-
-const kinds = {
-  primary: { btn: { backgroundColor: C.primary }, text: { color: '#fff' } },
-  dark: { btn: { backgroundColor: '#1F2937' }, text: { color: '#fff' } },
-  ghost: { btn: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: C.primary }, text: { color: C.primaryDark } },
-  danger: { btn: { backgroundColor: '#fff', borderWidth: 1.5, borderColor: C.danger }, text: { color: C.danger } },
-  soft: { btn: { backgroundColor: '#E5E7EB' }, text: { color: C.text } },
-};
-
-export function Btn({ title, onPress, kind = 'primary', disabled, style }) {
-  const k = kinds[kind] || kinds.primary;
-  return (
-    <TouchableOpacity activeOpacity={0.8} disabled={disabled} onPress={onPress} style={[ui.btn, k.btn, disabled && ui.btnDisabled, style]}>
-      <Text style={[ui.btnText, k.text]}>{title}</Text>
-    </TouchableOpacity>
-  );
-}

@@ -1,18 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, TextInput, Alert, Share, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Alert, Share, StyleSheet } from 'react-native';
 import { listTrx, getDaily, listExpenses, setModal, setCounted, addExpense, deleteExpense, deleteTrx } from '../db.js';
 import { rp, onlyNum, prettyDate, timeStr, dateKey, parseKey } from '../format.js';
-import { C, ui, Btn } from '../theme.js';
+import { C, ui, money } from '../theme.js';
+import { Icon, Btn, Input, MoneyInput, Field, Step, Empty } from '../components.js';
 
 // Parent memberi `key` = tanggal + epoch, jadi komponen ini di-mount ulang kalau tanggal ganti
-// atau data habis di-import. Isian modal/uang laci disimpan lokal dan langsung ditulis ke DB setiap kali mengetik.
-export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey, bizName }) {
+// atau data habis di-import. Isian modal/uang laci disimpan lokal dan langsung ditulis ke DB setiap mengetik.
+export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey, bizName, goKasir }) {
   const [trx, setTrx] = useState([]);
   const [exps, setExps] = useState([]);
   const [modalTxt, setModalTxt] = useState('');
   const [countedTxt, setCountedTxt] = useState('');
   const [expLabel, setExpLabel] = useState('');
   const [expAmt, setExpAmt] = useState('');
+  const [showTrx, setShowTrx] = useState(false);
   const inited = useRef(false);
 
   useEffect(() => {
@@ -54,6 +56,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
   const counted = countedTxt === '' ? null : onlyNum(countedTxt);
   const selisih = counted == null ? null : counted - kasLaci;
   const bersih = omzet - keluar;
+  const isToday = viewDate === todayKey;
 
   const shift = (days) => {
     const d = parseKey(viewDate);
@@ -63,13 +66,11 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
   };
 
   // Simpan langsung setiap kali mengetik, jadi tidak hilang walau pindah tab tanpa menutup keyboard.
-  const onModal = (v) => {
-    const t = v.replace(/[^0-9]/g, '');
+  const onModal = (t) => {
     setModalTxt(t);
     setModal(db, viewDate, onlyNum(t)).catch(() => {});
   };
-  const onCounted = (v) => {
-    const t = v.replace(/[^0-9]/g, '');
+  const onCounted = (t) => {
     setCountedTxt(t);
     setCounted(db, viewDate, t === '' ? null : onlyNum(t)).catch(() => {});
   };
@@ -83,14 +84,12 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
       setExpAmt('');
       bump();
     } catch (e) {
-      Alert.alert('Gagal menyimpan', String((e && e.message) || e));
+      Alert.alert('Pengeluaran belum tersimpan', String((e && e.message) || e) + '\n\nCoba tambah lagi.');
     }
   };
-
   const delExp = (id) => deleteExpense(db, id).then(bump).catch(() => {});
-
   const delTrx = (id) =>
-    Alert.alert('Hapus transaksi?', 'Transaksi ini dihapus dari rekap dan tidak bisa dikembalikan.', [
+    Alert.alert('Hapus transaksi ini?', 'Transaksi dihapus dari rekap dan tidak bisa dikembalikan.', [
       { text: 'Batal', style: 'cancel' },
       { text: 'Hapus', style: 'destructive', onPress: () => deleteTrx(db, id).then(bump).catch(() => {}) },
     ]);
@@ -128,160 +127,189 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
   return (
     <ScrollView contentContainerStyle={ui.pad} keyboardShouldPersistTaps="handled">
       <View style={s.dateNav}>
-        <TouchableOpacity style={s.navBtn} onPress={() => shift(-1)}>
-          <Text style={s.navText}>◀</Text>
+        <TouchableOpacity style={s.navBtn} onPress={() => shift(-1)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+          <Icon name="chevron-back" size={22} color={C.ink} />
         </TouchableOpacity>
-        <TouchableOpacity style={{ flex: 1 }} onPress={() => setViewDate(todayKey)}>
+        <View style={{ flex: 1, alignItems: 'center' }}>
           <Text style={s.dateText}>{prettyDate(viewDate)}</Text>
-          {viewDate !== todayKey && <Text style={s.dateHint}>ketuk untuk kembali ke hari ini</Text>}
-        </TouchableOpacity>
-        <TouchableOpacity style={[s.navBtn, viewDate >= todayKey && { opacity: 0.25 }]} onPress={() => shift(1)}>
-          <Text style={s.navText}>▶</Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={s.big}>
-        <Text style={s.bigLabel}>OMZET</Text>
-        <Text style={s.bigValue}>{rp(omzet)}</Text>
-        <Text style={s.bigSub}>
-          {trx.length} transaksi • {totalQty} item
-        </Text>
-      </View>
-
-      <View style={ui.row}>
-        <View style={[s.mini, { marginRight: 6 }]}>
-          <Text style={s.miniLabel}>Tunai</Text>
-          <Text style={s.miniValue}>{rp(tunai)}</Text>
-        </View>
-        <View style={[s.mini, { marginLeft: 6 }]}>
-          <Text style={s.miniLabel}>QRIS</Text>
-          <Text style={s.miniValue}>{rp(qris)}</Text>
-        </View>
-      </View>
-
-      <Text style={ui.section}>Rincian item</Text>
-      <View style={ui.card}>
-        {perItem.length === 0 && <Text style={ui.empty}>Belum ada penjualan.</Text>}
-        {perItem.map((i) => (
-          <View key={i.name} style={ui.lineRow}>
-            <Text style={{ flex: 1, fontSize: 15, color: C.text }}>
-              {i.name} <Text style={{ color: C.muted }}>x{i.qty}</Text>
-            </Text>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>{rp(i.sum)}</Text>
-          </View>
-        ))}
-      </View>
-
-      <Text style={ui.section}>Pengeluaran</Text>
-      <View style={ui.card}>
-        {exps.length === 0 && <Text style={ui.empty}>Belum ada pengeluaran.</Text>}
-        {exps.map((e) => (
-          <View key={e.id} style={ui.lineRow}>
-            <Text style={{ flex: 1, fontSize: 15, color: C.text }}>{e.label}</Text>
-            <Text style={{ fontSize: 15, fontWeight: '700', marginRight: 12, color: C.text }}>{rp(e.amount)}</Text>
-            <TouchableOpacity onPress={() => delExp(e.id)}>
-              <Text style={{ color: C.danger, fontSize: 18 }}>✕</Text>
+          {!isToday && (
+            <TouchableOpacity onPress={() => setViewDate(todayKey)}>
+              <Text style={s.dateBack}>Kembali ke hari ini</Text>
             </TouchableOpacity>
-          </View>
-        ))}
-        <View style={ui.divider} />
-        <View style={ui.row}>
-          <TextInput style={[ui.input, { flex: 1 }]} placeholder="Keterangan" value={expLabel} onChangeText={setExpLabel} />
-          <TextInput
-            style={[ui.input, { width: 110, marginLeft: 8, textAlign: 'right' }]}
-            placeholder="Rp"
-            keyboardType="numeric"
-            value={expAmt}
-            onChangeText={(v) => setExpAmt(v.replace(/[^0-9]/g, ''))}
-          />
+          )}
         </View>
-        <Btn title="+ Tambah pengeluaran" kind="ghost" onPress={addExp} disabled={!onlyNum(expAmt)} style={{ marginTop: 10 }} />
+        <TouchableOpacity style={[s.navBtn, isToday && { opacity: 0.25 }]} onPress={() => shift(1)} disabled={isToday} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+          <Icon name="chevron-forward" size={22} color={C.ink} />
+        </TouchableOpacity>
       </View>
 
-      <Text style={ui.section}>Kas laci</Text>
+      <View style={s.hero}>
+        <Text style={s.heroLabel}>Omzet</Text>
+        <Text style={s.heroValue}>{rp(omzet)}</Text>
+        <Text style={s.heroSub}>
+          {trx.length} transaksi, {totalQty} item terjual
+        </Text>
+        <View style={s.split}>
+          {omzet > 0 ? (
+            <>
+              {tunai > 0 && <View style={{ flex: tunai, backgroundColor: C.mango }} />}
+              {qris > 0 && <View style={{ flex: qris, backgroundColor: '#7BD3A0' }} />}
+            </>
+          ) : (
+            <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.15)' }} />
+          )}
+        </View>
+        <View style={ui.row}>
+          <View style={[s.dot, { backgroundColor: C.mango }]} />
+          <Text style={s.legend}>Tunai {rp(tunai)}</Text>
+          <View style={[s.dot, { backgroundColor: '#7BD3A0', marginLeft: 16 }]} />
+          <Text style={s.legend}>QRIS {rp(qris)}</Text>
+        </View>
+      </View>
+
+      <Step n={1} title="Cek penjualan" hint="Barang yang terjual hari ini" />
       <View style={ui.card}>
-        <View style={s.inputRow}>
-          <Text style={s.inputLabel}>Modal awal</Text>
-          <TextInput
-            style={s.input}
-            keyboardType="numeric"
-            placeholder="0"
-            value={modalTxt}
-            onChangeText={onModal}
+        {perItem.length === 0 ? (
+          <Empty
+            icon="cart-outline"
+            title="Belum ada penjualan"
+            text={isToday ? 'Catat penjualan di tab Kasir, nanti rinciannya muncul di sini.' : 'Tidak ada transaksi di tanggal ini.'}
+            action={isToday && goKasir ? <Btn title="Buka kasir" kind="outline" icon="cart-outline" onPress={goKasir} /> : null}
           />
+        ) : (
+          perItem.map((i, idx) => (
+            <View key={i.name}>
+              {idx > 0 && <View style={ui.divider} />}
+              <View style={ui.row}>
+                <View style={s.qtyChip}>
+                  <Text style={s.qtyChipText}>{i.qty}x</Text>
+                </View>
+                <Text style={{ flex: 1, fontSize: 16, fontWeight: '600', color: C.text }}>{i.name}</Text>
+                <Text style={s.amount}>{rp(i.sum)}</Text>
+              </View>
+            </View>
+          ))
+        )}
+      </View>
+
+      <Step n={2} title="Catat pengeluaran" hint="Belanja atau biaya yang dibayar dari uang laci" />
+      <View style={ui.card}>
+        {exps.map((e, idx) => (
+          <View key={e.id}>
+            {idx > 0 && <View style={ui.divider} />}
+            <View style={ui.row}>
+              <Text style={{ flex: 1, fontSize: 16, color: C.text }}>{e.label}</Text>
+              <Text style={[s.amount, { marginRight: 10 }]}>{rp(e.amount)}</Text>
+              <TouchableOpacity onPress={() => delExp(e.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Icon name="close-circle" size={22} color={C.faint} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))}
+        {exps.length > 0 && <View style={[ui.divider, { marginVertical: 12 }]} />}
+        <Field label="Untuk apa?">
+          <Input placeholder="Contoh: Plastik, es batu, bensin" value={expLabel} onChangeText={setExpLabel} />
+        </Field>
+        <Field label="Berapa?">
+          <MoneyInput value={expAmt} onChange={setExpAmt} placeholder="Contoh: 5.000" />
+        </Field>
+        <Btn title="Tambah pengeluaran" icon="add" kind="outline" onPress={addExp} disabled={!onlyNum(expAmt)} />
+      </View>
+
+      <Step n={3} title="Hitung kas laci" hint="Cocokkan uang tunai di laci dengan catatan" />
+      <View style={ui.card}>
+        <Field label="Modal awal" hint="Uang kembalian di laci sebelum mulai jualan">
+          <MoneyInput value={modalTxt} onChange={onModal} placeholder="Contoh: 100.000" />
+        </Field>
+        <View style={s.calc}>
+          <View style={ui.row}>
+            <Text style={{ flex: 1, fontSize: 15, color: C.muted }}>Kas seharusnya</Text>
+            <Text style={[s.amount, { fontSize: 22, color: C.ink }]}>{rp(kasLaci)}</Text>
+          </View>
+          <Text style={[ui.sub, { marginTop: 4 }]}>
+            Modal {rp(modal)} + tunai {rp(tunai)} - pengeluaran {rp(keluar)}
+          </Text>
         </View>
-        <View style={ui.lineRow}>
-          <Text style={{ flex: 1, fontSize: 15, color: C.text }}>Kas seharusnya</Text>
-          <Text style={{ fontSize: 16, fontWeight: '800', color: C.text }}>{rp(kasLaci)}</Text>
-        </View>
-        <View style={ui.divider} />
-        <View style={s.inputRow}>
-          <Text style={s.inputLabel}>Uang di laci (hitung)</Text>
-          <TextInput
-            style={s.input}
-            keyboardType="numeric"
-            placeholder="belum dihitung"
-            value={countedTxt}
-            onChangeText={onCounted}
-          />
-        </View>
+        <Field label="Uang di laci sekarang" hint="Hitung uang tunai di laci setelah tutup. QRIS tidak dihitung karena masuk rekening." style={{ marginTop: 14 }}>
+          <MoneyInput value={countedTxt} onChange={onCounted} placeholder="Contoh: 250.000" />
+        </Field>
         {selisih != null && (
-          <View style={[s.selisih, { backgroundColor: selisih === 0 ? '#D3F9D8' : C.dangerSoft }]}>
-            <Text style={{ fontWeight: '800', color: selisih === 0 ? '#1B5E20' : C.danger }}>
-              {selisih === 0 ? 'Kas pas' : selisih > 0 ? 'Lebih ' + rp(selisih) : 'Kurang ' + rp(-selisih)}
-            </Text>
+          <View style={[s.verdict, { backgroundColor: selisih === 0 ? C.guavaSoft : C.chiliSoft }]}>
+            <Icon name={selisih === 0 ? 'checkmark-circle' : 'alert-circle'} size={24} color={selisih === 0 ? C.guava : C.chili} style={{ marginRight: 10 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: selisih === 0 ? C.guava : C.chili }}>
+                {selisih === 0 ? 'Kas pas' : selisih > 0 ? 'Uang lebih ' + rp(selisih) : 'Uang kurang ' + rp(-selisih)}
+              </Text>
+              {selisih !== 0 && <Text style={ui.sub}>Cek lagi transaksi dan pengeluaran yang belum tercatat.</Text>}
+            </View>
           </View>
         )}
+      </View>
+
+      <View style={[ui.card, { marginTop: 22, backgroundColor: C.paper }]}>
+        <Text style={ui.title}>Hasil closing</Text>
+        <View style={[ui.lineRow, { marginTop: 6 }]}>
+          <Text style={{ flex: 1, fontSize: 15, color: C.muted }}>Omzet</Text>
+          <Text style={s.amount}>{rp(omzet)}</Text>
+        </View>
+        <View style={ui.lineRow}>
+          <Text style={{ flex: 1, fontSize: 15, color: C.muted }}>Pengeluaran</Text>
+          <Text style={s.amount}>- {rp(keluar)}</Text>
+        </View>
         <View style={ui.divider} />
         <View style={ui.lineRow}>
-          <Text style={{ flex: 1, fontSize: 15, color: C.text }}>Pendapatan bersih</Text>
-          <Text style={{ fontSize: 16, fontWeight: '800', color: bersih >= 0 ? C.ok : C.danger }}>{rp(bersih)}</Text>
+          <Text style={{ flex: 1, fontSize: 16, fontWeight: '800', color: C.text }}>Pendapatan bersih</Text>
+          <Text style={[s.amount, { fontSize: 26, color: bersih >= 0 ? C.guava : C.chili }]}>{rp(bersih)}</Text>
         </View>
-        <Text style={ui.note}>
-          Kas seharusnya = modal awal + penjualan tunai − pengeluaran (pengeluaran dianggap dibayar dari kas). QRIS tidak dihitung karena masuk rekening. Pendapatan bersih = omzet − pengeluaran.
-        </Text>
+        <Btn title="Bagikan rekap closing" icon="share-social-outline" onPress={share} style={{ marginTop: 12 }} />
       </View>
 
-      <Btn title="Bagikan rekap closing" onPress={share} style={{ marginTop: 14 }} />
-
-      <Text style={ui.section}>Daftar transaksi</Text>
-      <View style={ui.card}>
-        {trx.length === 0 && <Text style={ui.empty}>Belum ada transaksi.</Text>}
-        {trx.map((t, idx) => (
-          <View key={t.id} style={s.trxRow}>
-            <View style={{ flex: 1, paddingRight: 8 }}>
-              <Text style={{ fontSize: 14, fontWeight: '700', color: C.text }}>
-                #{idx + 1} • {timeStr(t.ts)} • {t.pay}
-              </Text>
-              <Text style={{ fontSize: 13, color: C.muted }}>{t.items.map((i) => i.name + ' x' + i.qty).join(', ')}</Text>
+      <TouchableOpacity style={s.trxHead} onPress={() => setShowTrx((v) => !v)} activeOpacity={0.7}>
+        <Text style={ui.title}>Daftar transaksi ({trx.length})</Text>
+        <Icon name={showTrx ? 'chevron-up' : 'chevron-down'} size={22} color={C.muted} />
+      </TouchableOpacity>
+      {showTrx && (
+        <View style={ui.card}>
+          {trx.length === 0 && <Text style={[ui.sub, { textAlign: 'center', paddingVertical: 8 }]}>Belum ada transaksi.</Text>}
+          {trx.map((t, idx) => (
+            <View key={t.id}>
+              {idx > 0 && <View style={ui.divider} />}
+              <View style={ui.row}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: C.text }}>
+                    {timeStr(t.ts)}  {t.pay}
+                  </Text>
+                  <Text style={ui.sub}>{t.items.map((i) => i.name + ' x' + i.qty).join(', ')}</Text>
+                </View>
+                <Text style={[s.amount, { marginRight: 10 }]}>{rp(t.total)}</Text>
+                <TouchableOpacity onPress={() => delTrx(t.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Icon name="trash-outline" size={20} color={C.chili} />
+                </TouchableOpacity>
+              </View>
             </View>
-            <Text style={{ fontSize: 14, fontWeight: '700', marginRight: 10, color: C.text }}>{rp(t.total)}</Text>
-            <TouchableOpacity onPress={() => delTrx(t.id)}>
-              <Text style={{ color: C.danger, fontSize: 13 }}>Hapus</Text>
-            </TouchableOpacity>
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
+      )}
     </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
-  dateNav: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderRadius: 12, padding: 8, marginBottom: 12 },
+  dateNav: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 16, borderWidth: 1, borderColor: C.line, paddingVertical: 6, paddingHorizontal: 4, marginBottom: 12 },
   navBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  navText: { fontSize: 18, color: C.primary },
-  dateText: { textAlign: 'center', fontSize: 16, fontWeight: '800', color: C.text },
-  dateHint: { textAlign: 'center', fontSize: 11, color: '#9CA3AF' },
-  big: { backgroundColor: C.primary, borderRadius: 14, padding: 16, alignItems: 'center', marginBottom: 12 },
-  bigLabel: { color: '#C3F0CC', fontWeight: '800', letterSpacing: 1 },
-  bigValue: { color: '#fff', fontSize: 30, fontWeight: '800', marginVertical: 4 },
-  bigSub: { color: '#E3F4E7' },
-  mini: { flex: 1, backgroundColor: C.card, borderRadius: 12, padding: 12 },
-  miniLabel: { color: C.muted, fontSize: 13 },
-  miniValue: { fontSize: 17, fontWeight: '800', marginTop: 2, color: C.text },
-  inputRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  inputLabel: { flex: 1, fontSize: 15, color: C.text },
-  input: { width: 150, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7, textAlign: 'right', fontSize: 15, backgroundColor: '#fff', color: C.text },
-  selisih: { borderRadius: 8, padding: 10, alignItems: 'center', marginTop: 4 },
-  trxRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  dateText: { fontSize: 16, fontWeight: '800', color: C.text },
+  dateBack: { fontSize: 12, fontWeight: '700', color: C.mangoDeep, marginTop: 2 },
+  hero: { backgroundColor: C.ink, borderRadius: 20, padding: 18 },
+  heroLabel: { color: '#A9D8BF', fontSize: 14, fontWeight: '700' },
+  heroValue: { color: C.mango, fontSize: 44, lineHeight: 50, ...money },
+  heroSub: { color: '#CFE8DB', fontSize: 14, marginBottom: 14 },
+  split: { height: 10, borderRadius: 5, overflow: 'hidden', flexDirection: 'row', marginBottom: 10 },
+  dot: { width: 10, height: 10, borderRadius: 5, marginRight: 6 },
+  legend: { color: '#E6F3EC', fontSize: 13, fontWeight: '600' },
+  qtyChip: { minWidth: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 8, backgroundColor: C.mangoSoft, alignItems: 'center', marginRight: 10 },
+  qtyChipText: { color: C.mangoDeep, fontSize: 15, ...money },
+  amount: { fontSize: 17, color: C.text, ...money },
+  calc: { backgroundColor: C.paper, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: C.line },
+  verdict: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, padding: 12 },
+  trxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 10, paddingHorizontal: 2, minHeight: 40 },
 });

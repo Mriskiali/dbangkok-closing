@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, KeyboardAvoidingView, Keyboard, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, Image, TouchableOpacity, KeyboardAvoidingView, Keyboard, ActivityIndicator, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import * as SQLite from 'expo-sqlite';
 
 import { initDb, getSettings, listMenu, DEFAULT_BUSINESS_NAME } from './src/db.js';
-import { dateKey } from './src/format.js';
+import { dateKey, prettyDate } from './src/format.js';
 import { C } from './src/theme.js';
+import { Icon } from './src/components.js';
 import Kasir from './src/screens/Kasir.js';
 import Closing from './src/screens/Closing.js';
 import Laporan from './src/screens/Laporan.js';
@@ -14,11 +16,11 @@ import Menu from './src/screens/Menu.js';
 import Pengaturan from './src/screens/Pengaturan.js';
 
 const TABS = [
-  ['kasir', 'Kasir'],
-  ['closing', 'Closing'],
-  ['laporan', 'Laporan'],
-  ['menu', 'Menu'],
-  ['setelan', 'Setelan'],
+  { key: 'kasir', label: 'Kasir', on: 'cart', off: 'cart-outline' },
+  { key: 'closing', label: 'Closing', on: 'receipt', off: 'receipt-outline' },
+  { key: 'laporan', label: 'Laporan', on: 'bar-chart', off: 'bar-chart-outline' },
+  { key: 'menu', label: 'Menu', on: 'restaurant', off: 'restaurant-outline' },
+  { key: 'setelan', label: 'Setelan', on: 'settings', off: 'settings-outline' },
 ];
 
 export default function App() {
@@ -45,7 +47,8 @@ function Root() {
     let alive = true;
     (async () => {
       try {
-        const d = await SQLite.openDatabaseAsync('kasir.db');
+        // Font ikon dimuat dulu supaya ikon tidak berkedip kosong saat pertama dibuka
+        const [d] = await Promise.all([SQLite.openDatabaseAsync('kasir.db'), Ionicons.loadFont().catch(() => {})]);
         await initDb(d);
         if (alive) setDb(d);
       } catch (e) {
@@ -89,23 +92,27 @@ function Root() {
 
   const todayKey = dateKey(new Date());
   const bizName = settings.business_name || DEFAULT_BUSINESS_NAME;
+  const goKasir = useCallback(() => setTab('kasir'), []);
+  const goMenu = useCallback(() => setTab('menu'), []);
 
   let body;
   if (err) {
     body = (
       <View style={s.center}>
-        <Text style={{ fontSize: 16, fontWeight: '700', color: C.danger, marginBottom: 8 }}>Database gagal dibuka</Text>
-        <Text style={{ color: C.muted, textAlign: 'center' }}>{err}</Text>
+        <Icon name="alert-circle" size={44} color={C.chili} />
+        <Text style={{ fontSize: 18, fontWeight: '800', color: C.text, marginTop: 10 }}>Database tidak bisa dibuka</Text>
+        <Text style={{ color: C.muted, textAlign: 'center', marginTop: 6 }}>Tutup aplikasi lalu buka lagi. Kalau masih gagal, kabari pembuat aplikasi dengan pesan ini:</Text>
+        <Text style={{ color: C.chili, textAlign: 'center', marginTop: 8 }}>{err}</Text>
       </View>
     );
   } else if (!db) {
     body = (
       <View style={s.center}>
-        <ActivityIndicator size="large" color={C.primary} />
+        <ActivityIndicator size="large" color={C.ink} />
       </View>
     );
   } else if (tab === 'kasir') {
-    body = <Kasir db={db} menu={menu} rev={rev} bump={bump} todayKey={todayKey} />;
+    body = <Kasir db={db} menu={menu} rev={rev} bump={bump} todayKey={todayKey} goMenu={goMenu} />;
   } else if (tab === 'closing') {
     body = (
       <Closing
@@ -117,6 +124,7 @@ function Root() {
         setViewDate={setViewDate}
         todayKey={todayKey}
         bizName={bizName}
+        goKasir={goKasir}
       />
     );
   } else if (tab === 'laporan') {
@@ -124,6 +132,7 @@ function Root() {
       <Laporan
         db={db}
         rev={rev}
+        goKasir={goKasir}
         openDay={(d) => {
           setViewDate(d);
           setTab('closing');
@@ -137,24 +146,32 @@ function Root() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <View style={{ flex: 1, backgroundColor: C.paper }}>
       <StatusBar style="light" />
-      <View style={[s.header, { paddingTop: insets.top + 12 }]}>
-        <Text style={s.headerText} numberOfLines={1}>
-          {bizName}
-        </Text>
-        <Text style={s.headerSub}>Kasir dan closing harian</Text>
+      <View style={[s.header, { paddingTop: insets.top + 10 }]}>
+        <Image source={require('./assets/icon.png')} style={s.logo} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.hTitle} numberOfLines={1}>
+            {bizName}
+          </Text>
+          <Text style={s.hDate}>{prettyDate(todayKey)}</Text>
+        </View>
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <View style={{ flex: 1 }}>{body}</View>
         {!kbOpen && (
-          <View style={[s.tabBar, { paddingBottom: insets.bottom }]}>
-            {TABS.map(([k, label]) => (
-              <TouchableOpacity key={k} style={s.tabItem} onPress={() => setTab(k)}>
-                {tab === k && <View style={s.tabLine} />}
-                <Text style={[s.tabText, tab === k && { color: C.primary, fontWeight: '800' }]}>{label}</Text>
-              </TouchableOpacity>
-            ))}
+          <View style={[s.tabBar, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+            {TABS.map((t) => {
+              const on = tab === t.key;
+              return (
+                <TouchableOpacity key={t.key} style={s.tabItem} onPress={() => setTab(t.key)} activeOpacity={0.7}>
+                  <View style={[s.pill, on && { backgroundColor: C.mangoSoft }]}>
+                    <Icon name={on ? t.on : t.off} size={22} color={on ? C.ink : C.muted} />
+                  </View>
+                  <Text style={[s.tabText, on && { color: C.ink, fontWeight: '800' }]}>{t.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
         )}
       </KeyboardAvoidingView>
@@ -163,12 +180,13 @@ function Root() {
 }
 
 const s = StyleSheet.create({
-  header: { backgroundColor: C.primary, paddingHorizontal: 16, paddingBottom: 12 },
-  headerText: { color: '#fff', fontSize: 19, fontWeight: '800' },
-  headerSub: { color: '#C3F0CC', fontSize: 12, marginTop: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line },
-  tabItem: { flex: 1, alignItems: 'center', paddingVertical: 14 },
-  tabText: { fontSize: 13, color: C.muted },
-  tabLine: { position: 'absolute', top: 0, height: 3, width: '60%', backgroundColor: C.primary, borderRadius: 2 },
+  header: { backgroundColor: C.ink, paddingHorizontal: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center' },
+  logo: { width: 40, height: 40, borderRadius: 11, marginRight: 12 },
+  hTitle: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  hDate: { color: '#A9D8BF', fontSize: 13, marginTop: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },
+  tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line, paddingTop: 6 },
+  tabItem: { flex: 1, alignItems: 'center' },
+  pill: { width: 56, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  tabText: { fontSize: 12, color: C.muted, fontWeight: '600', marginTop: 2, marginBottom: 2 },
 });

@@ -1,11 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TextInput, Alert } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Alert, StyleSheet } from 'react-native';
 import { setSetting, countTrx, importAll, parseBackup, wipeTransactions, DEFAULT_BUSINESS_NAME } from '../db.js';
 import { exportBackup, exportTransactionsCsv, pickBackupFile } from '../backup.js';
 import { prettyDate, dateKey, timeStr } from '../format.js';
-import { C, ui, Btn } from '../theme.js';
+import { C, ui } from '../theme.js';
+import { Icon, Input, Field, SectionTitle } from '../components.js';
 
 const errMsg = (e) => String((e && e.message) || e);
+
+function Row({ icon, title, sub, onPress, disabled, color = C.ink, last }) {
+  return (
+    <TouchableOpacity activeOpacity={0.7} onPress={onPress} disabled={disabled} style={[s.row, !last && s.rowLine, disabled && { opacity: 0.45 }]}>
+      <View style={[s.rowIcon, color === C.chili && { backgroundColor: C.chiliSoft }]}>
+        <Icon name={icon} size={22} color={color} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[s.rowTitle, color === C.chili && { color: C.chili }]}>{title}</Text>
+        {!!sub && <Text style={ui.sub}>{sub}</Text>}
+      </View>
+      <Icon name="chevron-forward" size={18} color={C.faint} />
+    </TouchableOpacity>
+  );
+}
 
 export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
   const [biz, setBiz] = useState(settings.business_name || DEFAULT_BUSINESS_NAME);
@@ -36,7 +52,7 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
     try {
       await fn();
     } catch (e) {
-      Alert.alert('Gagal', errMsg(e));
+      Alert.alert('Belum berhasil', errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -46,7 +62,7 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
     run(async () => {
       const c = await exportBackup(db);
       bump();
-      Alert.alert('Backup dibuat', c.trx + ' transaksi dan ' + c.menu + ' menu masuk ke file backup. Simpan file-nya di tempat aman (Google Drive, WhatsApp ke diri sendiri, dll).');
+      Alert.alert('Backup dibuat', c.trx + ' transaksi dan ' + c.menu + ' menu masuk ke file backup. Simpan file-nya di tempat aman, misalnya Google Drive atau kirim ke WhatsApp sendiri.');
     });
 
   const doCsv = () => run(() => exportTransactionsCsv(db));
@@ -58,18 +74,18 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
       const p = parseBackup(picked.text); // validasi dulu, error tampil sebelum data disentuh
       const info =
         'File: ' + picked.name + '\nIsi: ' + p.trx.length + ' transaksi, ' + p.menu.length + ' menu, ' + p.expenses.length + ' pengeluaran.\n\n' +
-        'GABUNG: data di HP dipertahankan, hanya data yang belum ada yang ditambahkan.\n' +
-        'TIMPA: semua data di HP diganti isi file ini.';
+        'Gabung: data di HP dipertahankan, hanya yang belum ada yang ditambahkan.\n' +
+        'Timpa semua: semua data di HP diganti isi file ini.';
       const go = (mode) =>
         run(async () => {
           const r = await importAll(db, picked.text, mode);
           dataChanged();
           Alert.alert(
             'Import selesai',
-            r.trx + ' transaksi baru ditambahkan' + (r.trxSkipped ? ', ' + r.trxSkipped + ' dilewati (sudah ada)' : '') + '. Menu baru: ' + r.menu + '. Pengeluaran baru: ' + r.expenses + '.'
+            r.trx + ' transaksi baru ditambahkan' + (r.trxSkipped ? ', ' + r.trxSkipped + ' dilewati karena sudah ada' : '') + '. Menu baru: ' + r.menu + '. Pengeluaran baru: ' + r.expenses + '.'
           );
         });
-      Alert.alert('Import backup?', info, [
+      Alert.alert('Import backup ini?', info, [
         { text: 'Batal', style: 'cancel' },
         { text: 'Gabung', onPress: () => go('merge') },
         { text: 'Timpa semua', style: 'destructive', onPress: () => go('replace') },
@@ -77,7 +93,7 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
     });
 
   const doWipe = () =>
-    Alert.alert('Hapus semua transaksi?', n + ' transaksi beserta kas harian dan pengeluaran akan dihapus permanen. Menu dan pengaturan tetap. Disarankan export backup dulu.', [
+    Alert.alert('Hapus semua transaksi?', n + ' transaksi beserta kas harian dan pengeluaran dihapus permanen. Menu dan pengaturan tetap ada. Sebaiknya export backup dulu.', [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Hapus semua',
@@ -90,38 +106,50 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged }) {
       },
     ]);
 
-  let last = 'Belum pernah export. Data hanya ada di HP ini, kalau HP hilang atau di-reset datanya ikut hilang.';
+  let lastText = null;
   if (settings.last_backup) {
     const d = new Date(settings.last_backup);
-    if (!isNaN(d.getTime())) last = 'Terakhir export: ' + prettyDate(dateKey(d)) + ', ' + timeStr(d.getTime());
+    if (!isNaN(d.getTime())) lastText = prettyDate(dateKey(d)) + ', ' + timeStr(d.getTime());
   }
 
   return (
     <ScrollView contentContainerStyle={ui.pad} keyboardShouldPersistTaps="handled">
-      <Text style={[ui.section, { marginTop: 4 }]}>Usaha</Text>
       <View style={ui.card}>
-        <Text style={{ fontSize: 13, color: C.muted, marginBottom: 6 }}>Nama usaha (tampil di header dan rekap closing)</Text>
-        <TextInput style={ui.input} value={biz} onChangeText={onBiz} onBlur={restoreBiz} placeholder={DEFAULT_BUSINESS_NAME} />
+        <Field label="Nama usaha" hint="Tampil di bagian atas aplikasi dan di rekap closing. Contoh: Kedai Buah Segar Bu Ani">
+          <Input value={biz} onChangeText={onBiz} onBlur={restoreBiz} placeholder="Contoh: Kedai Buah Segar" />
+        </Field>
       </View>
 
-      <Text style={ui.section}>Data dan backup</Text>
-      <View style={ui.card}>
-        <Text style={{ fontSize: 15, color: C.text }}>Tersimpan offline di HP: {n} transaksi</Text>
-        <Text style={[ui.note, { marginTop: 4 }]}>{last}</Text>
-        <Btn title="Export backup (JSON)" onPress={doExport} disabled={busy} style={{ marginTop: 12 }} />
-        <Btn title="Import backup" kind="ghost" onPress={doImport} disabled={busy} style={{ marginTop: 10 }} />
-        <Btn title="Export transaksi (CSV untuk Excel)" kind="soft" onPress={doCsv} disabled={busy} style={{ marginTop: 10 }} />
-        <Text style={ui.note}>
-          Backup JSON dipakai untuk pindah HP atau memulihkan data. CSV hanya untuk dibaca di Excel/Sheets dan tidak bisa di-import lagi. Semua jalan tanpa internet, file dibagikan lewat menu share HP.
-        </Text>
+      <SectionTitle title="Data dan backup" hint="Semua data tersimpan di HP ini dan jalan tanpa internet." />
+      <View style={[s.status, lastText ? { backgroundColor: C.guavaSoft } : { backgroundColor: C.mangoSoft }]}>
+        <Icon name={lastText ? 'shield-checkmark-outline' : 'alert-circle-outline'} size={26} color={lastText ? C.guava : C.mangoDeep} style={{ marginRight: 12 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 15, fontWeight: '800', color: C.text }}>{n} transaksi tersimpan di HP</Text>
+          <Text style={ui.sub}>
+            {lastText ? 'Terakhir di-export ' + lastText : 'Belum pernah di-backup. Kalau HP hilang atau di-reset, data ikut hilang.'}
+          </Text>
+        </View>
+      </View>
+      <View style={[ui.card, { padding: 0, marginTop: 10 }]}>
+        <Row icon="cloud-upload-outline" title="Export backup" sub="Simpan semua data ke satu file (JSON)" onPress={doExport} disabled={busy} />
+        <Row icon="cloud-download-outline" title="Import backup" sub="Pulihkan atau gabungkan data dari file backup" onPress={doImport} disabled={busy} />
+        <Row icon="document-text-outline" title="Export transaksi (CSV)" sub="Untuk dibuka di Excel atau Google Sheets" onPress={doCsv} disabled={busy} last />
       </View>
 
-      <Text style={ui.section}>Zona bahaya</Text>
-      <View style={ui.card}>
-        <Btn title="Hapus semua transaksi" kind="danger" onPress={doWipe} disabled={busy} />
+      <SectionTitle title="Hapus data" />
+      <View style={[ui.card, { padding: 0 }]}>
+        <Row icon="trash-outline" title="Hapus semua transaksi" sub="Menu dan nama usaha tidak ikut terhapus" onPress={doWipe} disabled={busy} color={C.chili} last />
       </View>
 
-      <Text style={[ui.note, { textAlign: 'center', marginTop: 24 }]}>Kasir Closing v1.1 • database SQLite lokal, tanpa internet</Text>
+      <Text style={[ui.sub, { textAlign: 'center', marginTop: 26 }]}>Kasir Closing v1.2, database SQLite di HP</Text>
     </ScrollView>
   );
 }
+
+const s = StyleSheet.create({
+  status: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, padding: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: 14 },
+  rowLine: { borderBottomWidth: 1, borderBottomColor: C.line },
+  rowIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: C.guavaSoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  rowTitle: { fontSize: 16, fontWeight: '700', color: C.text },
+});

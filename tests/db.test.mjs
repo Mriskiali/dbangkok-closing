@@ -7,7 +7,7 @@ import {
   listExpenses, addExpense, deleteExpense, monthReport, exportAll, exportCsv,
   parseBackup, importAll, wipeTransactions,
 } from '../src/db.js';
-import { onlyNum, rp, csvCell } from '../src/format.js';
+import { onlyNum, rp, csvCell, groupDigits, emojiFor, initialOf } from '../src/format.js';
 
 // Adapter: bikin DatabaseSync (node:sqlite) terlihat seperti API async expo-sqlite
 function makeDb() {
@@ -228,4 +228,20 @@ test('format: rupiah, angka, csvCell', () => {
   assert.equal(onlyNum('Rp 12.500'), 12500);
   assert.equal(onlyNum(''), 0);
   assert.equal(csvCell(12), '12');
+});
+
+test('format: titik ribuan di kotak uang, emoji menu, huruf awal', () => {
+  assert.equal(groupDigits('50000'), '50.000');
+  assert.equal(groupDigits('1500000'), '1.500.000');
+  assert.equal(groupDigits(''), '');
+  assert.equal(groupDigits('999'), '999');
+  assert.equal(emojiFor('Mangga Bangkok'), '🥭');
+  assert.equal(emojiFor('Jambu Bangkok'), '🍏');
+  assert.equal(emojiFor('Jeruk Nipis'), '🍋');
+  assert.equal(emojiFor('Jeruk Peras'), '🍊');
+  assert.equal(emojiFor('Es Teh'), '🥤');
+  assert.equal(emojiFor('Kerupuk'), null);
+  assert.equal(emojiFor(''), null);
+  assert.equal(initialOf('  kerupuk'), 'K');
+  assert.equal(initialOf(''), '?');
 });
