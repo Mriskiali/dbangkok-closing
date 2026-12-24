@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, Pressable, ScrollView, PanResponder, StyleSheet } from 'react-native';
 import { rangeReport } from '../db.js';
 import { rp, pad, prettyMonth, shiftMonth, shortDate, compactRp, niceMax, insights, monthTotals, lastDays, HARI } from '../format.js';
@@ -94,10 +94,11 @@ function makePan(ctl, setSel) {
   });
 }
 
-export default function Laporan({ db, rev, todayKey, openDay, goKasir, subtitle }) {
+export default function Laporan({ menu = [], db, rev, todayKey, openDay, goKasir, subtitle }) {
   const { C } = useTheme();
   const s = useStyles(mk);
   const ui = useStyles(mkUi);
+  const lookOf = useMemo(() => Object.fromEntries(menu.map((m) => [m.name, m])), [menu]);
   const space = useSpace();
   const nowYm = todayKey.slice(0, 7);
   const nowYear = Number(todayKey.slice(0, 4));
@@ -346,7 +347,7 @@ export default function Laporan({ db, rev, todayKey, openDay, goKasir, subtitle 
           <Group inset={70}>
             {r.top.map((t) => (
               <View key={t.name} style={s.topRow}>
-                <Avatar name={t.name} size={40} />
+                <Avatar name={t.name} icon={lookOf[t.name] && lookOf[t.name].icon} color={lookOf[t.name] && lookOf[t.name].color} size={40} />
                 <View style={{ flex: 1, marginLeft: 12 }}>
                   <View style={ui.row}>
                     <Text style={[s.rowTitle, { flex: 1 }]}>{t.name}</Text>

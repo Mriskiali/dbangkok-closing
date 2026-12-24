@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
-import { addMenu, updateMenu, deleteMenu, moveMenu } from '../db.js';
+import { addMenu, updateMenu, deleteMenu, moveMenu, setMenuLook } from '../db.js';
+import { LOOK_COLORS, LOOK_ICONS, LOOK_FRUITS } from '../look.js';
 import { onlyNum } from '../format.js';
 import { R, F, T, useTheme, useStyles, useSpace, mkUi } from '../theme.js';
 import { hap } from '../haptics.js';
-import { IconBtn, Btn, Input, MoneyInput, Field, Avatar, Empty, ScreenTitle, alert } from '../components.js';
+import { Fruit } from '../fruit.js';
+import { Icon, IconBtn, Btn, Input, MoneyInput, Field, Avatar, Empty, ScreenTitle, Sheet, Press, alert } from '../components.js';
 
 const mk = (C) =>
   StyleSheet.create({
@@ -12,8 +14,65 @@ const mk = (C) =>
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 6, marginHorizontal: 4 },
     headTitle: { ...T.footnote, fontFamily: F.s, color: C.muted },
     order: { minHeight: 40, paddingHorizontal: 8, justifyContent: 'center' },
+    cell: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent', backgroundColor: C.fill },
+    cellOn: { borderColor: C.ink },
+    wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    swatch: { width: 40, height: 40, borderRadius: 20, borderWidth: 3, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+    swatchOn: { borderColor: C.ink },
+    secTitle: { ...T.footnote, fontFamily: F.s, color: C.muted, marginTop: 18, marginBottom: 10 },
     orderText: { ...T.callout, fontFamily: F.b, color: C.ink },
   });
+
+
+// Lembar pilihan ikon dan warna menu
+function LookSheet({ item, visible, onClose, db, bump }) {
+  const { C } = useTheme();
+  const s = useStyles(mk);
+  const [icon, setIcon] = useState(item.icon || '');
+  const [color, setColor] = useState(item.color || '');
+  const save = (i, c) => {
+    setIcon(i);
+    setColor(c);
+    hap.select();
+    setMenuLook(db, item.id, { icon: i, color: c }).then(bump).catch(() => {});
+  };
+  return (
+    <Sheet visible={visible} onClose={onClose} title={'Tampilan ' + item.name}>
+      <View style={{ alignItems: 'center', marginBottom: 4 }}>
+        <Avatar name={item.name} icon={icon} color={color} size={72} />
+      </View>
+      <Text style={s.secTitle}>Warna</Text>
+      <View style={s.wrap}>
+        {LOOK_COLORS.map((c) => (
+          <Press key={c.key} label={'Warna ' + c.label} onPress={() => save(icon, c.key)} style={[s.swatch, { backgroundColor: C.dark ? c.dark : c.light }, color === c.key && s.swatchOn]}>
+            {color === c.key && <Icon name="checkmark" size={18} color={C.ink} />}
+          </Press>
+        ))}
+      </View>
+      <Text style={s.secTitle}>Ikon</Text>
+      <View style={s.wrap}>
+        <Press label="Huruf awal" onPress={() => save('', color)} style={[s.cell, !icon && s.cellOn]}>
+          <Text style={{ fontFamily: F.x, fontSize: 20, color: C.ink }}>Aa</Text>
+        </Press>
+        {LOOK_ICONS.map((n) => (
+          <Press key={n} label={'Ikon ' + n} onPress={() => save(n, color)} style={[s.cell, icon === n && s.cellOn]}>
+            <Icon name={n} size={26} color={C.ink} />
+          </Press>
+        ))}
+      </View>
+      <Text style={s.secTitle}>Gambar buah dan minuman</Text>
+      <View style={s.wrap}>
+        {LOOK_FRUITS.map((f) => (
+          <Press key={f} label={'Gambar ' + f} onPress={() => save('fruit:' + f, color)} style={[s.cell, icon === 'fruit:' + f && s.cellOn]}>
+            <Fruit kind={f} size={34} />
+          </Press>
+        ))}
+      </View>
+      <View style={{ height: 12 }} />
+      <Btn title="Selesai" kind="ink" onPress={onClose} />
+    </Sheet>
+  );
+}
 
 function MenuRow({ item, db, bump, ordering, first, last }) {
   const { C } = useTheme();
@@ -21,6 +80,7 @@ function MenuRow({ item, db, bump, ordering, first, last }) {
   const ui = useStyles(mkUi);
   const [name, setName] = useState(item.name);
   const [price, setPrice] = useState(item.price ? String(item.price) : '');
+  const [look, setLook] = useState(false);
 
   // Simpan langsung setiap kali mengetik (nama kosong tidak disimpan).
   const persist = (n, pr) => {
@@ -53,7 +113,9 @@ function MenuRow({ item, db, bump, ordering, first, last }) {
   return (
     <View style={s.row}>
       <View style={ui.row}>
-        <Avatar name={name} size={42} />
+        <Press label={'Ubah tampilan ' + item.name} onPress={() => setLook(true)}>
+          <Avatar name={name} icon={item.icon} color={item.color} size={42} />
+        </Press>
         <Input style={{ flex: 1, marginLeft: 10 }} value={name} onChangeText={onName} onBlur={restoreName} placeholder="Nama menu" />
         {ordering ? (
           <View style={{ flexDirection: 'row', marginLeft: 2 }}>
@@ -64,6 +126,7 @@ function MenuRow({ item, db, bump, ordering, first, last }) {
           <IconBtn name="trash-outline" color={C.chili} label={'Hapus menu ' + item.name} onPress={del} style={{ marginLeft: 2 }} />
         )}
       </View>
+      {look && <LookSheet item={item} visible={look} onClose={() => setLook(false)} db={db} bump={bump} />}
       <MoneyInput style={{ marginTop: 10 }} value={price} onChange={onPrice} placeholder="Harga, contoh: 15.000" />
     </View>
   );
@@ -114,7 +177,7 @@ export default function Menu({ db, menu, bump, subtitle }) {
         )}
       </View>
       <Text style={[ui.foot, { marginHorizontal: 4, marginBottom: 10 }]}>
-        {ordering ? 'Pakai panah untuk mengatur urutan menu di tab Kasir.' : 'Ketik langsung di kolom untuk mengubah nama atau harga. Perubahan tersimpan otomatis.'}
+        {ordering ? 'Pakai panah untuk mengatur urutan menu di tab Kasir.' : 'Ketik langsung di kolom untuk mengubah nama atau harga. Ketuk gambar menu untuk ganti ikon dan warna. Perubahan tersimpan otomatis.'}
       </Text>
       {menu.length === 0 ? (
         <View style={ui.card}>

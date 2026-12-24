@@ -2,11 +2,11 @@
 // jadi semua fungsi di sini menerima objek `db` dengan API async ala expo-sqlite
 // (execAsync, runAsync, getAllAsync, getFirstAsync, withTransactionAsync) dan bisa dites di Node.
 
-import { csvCell, businessDate, timeStr } from './format.js';
+import { csvCell, businessDate, timeStr, glyphFor } from './format.js';
 
 export const APP_ID = 'kasir-closing';
 export const BACKUP_VERSION = 1;
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const DEFAULT_BUSINESS_NAME = 'Usaha Saya';
 
 const SCHEMA = `
@@ -54,8 +54,8 @@ CREATE INDEX IF NOT EXISTS idx_exp_date ON expenses(date);
 `;
 
 const DEFAULT_MENU = [
-  { id: 'm1', name: 'Mangga Bangkok', price: 18000 },
-  { id: 'm2', name: 'Jambu Bangkok', price: 15000 },
+  { id: 'm1', name: 'Mangga Bangkok', price: 18000, icon: 'fruit:mangga' },
+  { id: 'm2', name: 'Jambu Bangkok', price: 15000, icon: 'fruit:jambu' },
 ];
 
 const newId = (prefix = '') => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -73,8 +73,16 @@ async function ensureColumn(db, table, column, ddl) {
 export async function initDb(db) {
   await db.execAsync(SCHEMA);
   await ensureColumn(db, 'daily', 'note', 'TEXT'); // v2: catatan closing
+  await ensureColumn(db, 'menu', 'icon', 'TEXT'); // v3: ikon menu pilihan sendiri
+  await ensureColumn(db, 'menu', 'color', 'TEXT');
   const v = await db.getFirstAsync('PRAGMA user_version');
   if (!v || Number(v.user_version) < SCHEMA_VERSION) {
+    // Menu lama yang tadinya otomatis bergambar buah tetap bergambar sama, sisanya pakai huruf awal.
+    const old = await db.getAllAsync('SELECT id, name FROM menu WHERE icon IS NULL');
+    for (const m of old) {
+      const g = glyphFor(m.name);
+      await db.runAsync("UPDATE menu SET icon = ?, color = COALESCE(color, '') WHERE id = ?", [g ? 'fruit:' + g : '', m.id]);
+    }
     await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
   const seeded = await db.getFirstAsync("SELECT value FROM settings WHERE key = 'seeded'");
@@ -83,7 +91,7 @@ export async function initDb(db) {
       await db.runAsync("INSERT OR IGNORE INTO settings (key, value) VALUES ('business_name', ?)", [DEFAULT_BUSINESS_NAME]);
       let sort = 1;
       for (const m of DEFAULT_MENU) {
-        await db.runAsync('INSERT OR IGNORE INTO menu (id, name, price, sort) VALUES (?, ?, ?, ?)', [m.id, m.name, m.price, sort++]);
+        await db.runAsync('INSERT OR IGNORE INTO menu (id, name, price, sort, icon, color) VALUES (?, ?, ?, ?, ?, \'\')', [m.id, m.name, m.price, sort++, m.icon]);
       }
       await db.runAsync("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', '1')");
     });
@@ -108,19 +116,25 @@ export async function setSetting(db, key, value) {
 
 // ---------------------------------------------------------------- menu
 
-export const listMenu = (db) => db.getAllAsync('SELECT id, name, price FROM menu ORDER BY sort, rowid');
+export const listMenu = (db) => db.getAllAsync('SELECT id, name, price, icon, color FROM menu ORDER BY sort, rowid');
 
-export async function addMenu(db, { name, price }) {
+export async function addMenu(db, { name, price, icon = '', color = '' }) {
   const id = newId('m');
   await db.runAsync(
-    'INSERT INTO menu (id, name, price, sort) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM menu))',
-    [id, name, price]
+    'INSERT INTO menu (id, name, price, sort, icon, color) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM menu), ?, ?)',
+    [id, name, price, icon, color]
   );
   return id;
 }
 
 export const updateMenu = (db, id, { name, price }) =>
   db.runAsync('UPDATE menu SET name = ?, price = ? WHERE id = ?', [name, price, id]);
+
+// Tampilan menu: ikon ('' = huruf awal, 'fruit:xxx', atau nama ikon) dan kunci warna ('' = otomatis).
+export const setMenuLook = (db, id, { icon, color }) =>
+  db.runAsync('UPDATE menu SET icon = ?, color = ? WHERE id = ?', [icon || '', color || '', id]);
+
+export const clearMenu = (db) => db.runAsync('DELETE FROM menu');
 
 export const deleteMenu = (db, id) => db.runAsync('DELETE FROM menu WHERE id = ?', [id]);
 
@@ -263,7 +277,7 @@ export async function rangeReport(db, from, to) {
 
 export async function exportAll(db) {
   const settings = await db.getAllAsync("SELECT key, value FROM settings WHERE key NOT IN ('last_backup')");
-  const menu = await db.getAllAsync('SELECT id, name, price, sort FROM menu ORDER BY sort, rowid');
+  const menu = await db.getAllAsync('SELECT id, name, price, sort, icon, color FROM menu ORDER BY sort, rowid');
   const trxRows = await db.getAllAsync('SELECT id, ts, date, pay, total, received FROM trx ORDER BY ts, rowid');
   const items = await db.getAllAsync('SELECT trx_id, name, price, qty FROM trx_items ORDER BY id');
   const daily = await db.getAllAsync('SELECT date, modal, counted, note FROM daily ORDER BY date');
@@ -327,7 +341,13 @@ export function parseBackup(input) {
     .map((s) => ({ key: str(s.key, 60), value: str(s.value, 500) }));
   const menu = arr(d.menu)
     .filter((m) => m && m.id && str(m.name).trim())
-    .map((m, i) => ({ id: str(m.id, 60), name: str(m.name, 80).trim(), price: Math.max(0, int(m.price)), sort: int(m.sort) || i + 1 }));
+    .map((m, i) => {
+      const name = str(m.name, 80).trim();
+      const g = glyphFor(name);
+      const icon = m.icon === undefined || m.icon === null ? (g ? 'fruit:' + g : '') : str(m.icon, 30).replace(/[^a-z0-9:-]/gi, '');
+      const color = str(m.color, 12).replace(/[^a-z]/gi, '');
+      return { id: str(m.id, 60), name, price: Math.max(0, int(m.price)), sort: int(m.sort) || i + 1, icon, color };
+    });
   const trx = arr(d.trx)
     .filter((t) => t && t.id && isDate(t.date))
     .map((t) => {
@@ -374,7 +394,7 @@ export async function importAll(db, input, mode = 'merge') {
       await db.runAsync('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', [s.key, s.value]);
     }
     for (const m of p.menu) {
-      const r = await db.runAsync('INSERT OR IGNORE INTO menu (id, name, price, sort) VALUES (?, ?, ?, ?)', [m.id, m.name, m.price, m.sort]);
+      const r = await db.runAsync('INSERT OR IGNORE INTO menu (id, name, price, sort, icon, color) VALUES (?, ?, ?, ?, ?, ?)', [m.id, m.name, m.price, m.sort, m.icon, m.color]);
       res.menu += r.changes || 0;
     }
     for (const t of p.trx) {

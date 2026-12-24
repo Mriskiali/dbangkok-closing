@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Animated, StyleSheet, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addTrx, deleteTrx, dayStats, countTrx } from '../db.js';
 import { rp, onlyNum, groupDigits } from '../format.js';
 import { R, F, T, money, useTheme, useStyles, useSpace, mkUi } from '../theme.js';
 import { hap } from '../haptics.js';
-import { Icon, Btn, MoneyInput, Avatar, Empty, Seg, Press, Sheet, Keypad, ScreenTitle, alert } from '../components.js';
+import { Icon, Btn, Input, MoneyInput, Avatar, Empty, Seg, Press, Sheet, Keypad, ScreenTitle, alert } from '../components.js';
 
 const BILLS = [10000, 20000, 50000, 100000];
 const PAY = [
@@ -61,6 +61,32 @@ const mk = (C) =>
     pop: { position: 'absolute', alignSelf: 'center', top: '38%', width: 120, height: 120, borderRadius: 60, backgroundColor: C.guava, alignItems: 'center', justifyContent: 'center', elevation: 20, zIndex: 20 },
   });
 
+const MenuTile = React.memo(function MenuTile({ m, q, tileW, onChange }) {
+  const { C } = useTheme();
+  const s = useStyles(mk);
+  return (
+    <Press label={m.name} onPress={() => onChange(m.id, 1)} style={[s.tile, { width: tileW }, q > 0 && s.tileOn]}>
+      <Avatar name={m.name} icon={m.icon} color={m.color} size={42} bg={q > 0 ? C.card : undefined} />
+      {q > 0 && (
+        <View style={s.badge}>
+          <Text style={s.badgeText}>{q}</Text>
+        </View>
+      )}
+      <Text style={s.tileName} numberOfLines={2}>
+        {m.name}
+      </Text>
+      <View style={s.tileFoot}>
+        <Text style={s.tilePrice}>{rp(m.price)}</Text>
+        {q > 0 && (
+          <TouchableOpacity onPress={() => onChange(m.id, -1)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={s.minus} accessibilityRole="button" accessibilityLabel={'Kurangi ' + m.name}>
+            <Icon name="remove" size={20} color={C.ink} />
+          </TouchableOpacity>
+        )}
+      </View>
+    </Press>
+  );
+});
+
 export default function Kasir({ db, menu, rev, bump, todayKey, dayStartMin = 0, goMenu, goSetelan, subtitle, settings = {}, payInput = 'keypad' }) {
   const { C } = useTheme();
   const s = useStyles(mk);
@@ -100,10 +126,13 @@ export default function Kasir({ db, menu, rev, bump, todayKey, dayStartMin = 0, 
   const recvNum = onlyNum(recv);
   const kurang = pay === 'Tunai' && recv !== '' && recvNum < total;
 
-  const change = (id, d) => {
+  const change = useCallback((id, d) => {
     hap.tap();
     setCart((c) => ({ ...c, [id]: Math.max(0, (c[id] || 0) + d) }));
-  };
+  }, []);
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const shown = needle ? menu.filter((m) => m.name.toLowerCase().includes(needle)) : menu;
   const reset = () => {
     setCart({});
     setRecv('');
@@ -202,37 +231,22 @@ export default function Kasir({ db, menu, rev, bump, todayKey, dayStartMin = 0, 
           </TouchableOpacity>
         )}
 
+        {menu.length > 8 && (
+          <View style={{ marginBottom: 12 }}>
+            <Input value={query} onChangeText={setQuery} placeholder="Cari menu" returnKeyType="search" />
+          </View>
+        )}
         {menu.length === 0 ? (
           <Empty icon="restaurant-outline" title="Menu masih kosong" text="Tambahkan menu dulu, misalnya nama dagangan dan harganya, lalu mulai jualan." action={<Btn title="Tambah menu" icon="add" onPress={goMenu} />} />
         ) : (
           <View style={[s.grid, { gap }]}>
-            {menu.map((m) => {
-              const q = cart[m.id] || 0;
-              return (
-                <Press key={m.id} label={m.name} onPress={() => change(m.id, 1)} style={[s.tile, { width: tileW }, q > 0 && s.tileOn]}>
-                  <Avatar name={m.name} size={42} bg={q > 0 ? C.card : undefined} />
-                  {q > 0 && (
-                    <View style={s.badge}>
-                      <Text style={s.badgeText}>{q}</Text>
-                    </View>
-                  )}
-                  <Text style={s.tileName} numberOfLines={2}>
-                    {m.name}
-                  </Text>
-                  <View style={s.tileFoot}>
-                    <Text style={s.tilePrice}>{rp(m.price)}</Text>
-                    {q > 0 && (
-                      <TouchableOpacity onPress={() => change(m.id, -1)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={s.minus} accessibilityRole="button" accessibilityLabel={'Kurangi ' + m.name}>
-                        <Icon name="remove" size={20} color={C.ink} />
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </Press>
-              );
-            })}
+            {shown.map((m) => (
+              <MenuTile key={m.id} m={m} q={cart[m.id] || 0} tileW={tileW} onChange={change} />
+            ))}
           </View>
         )}
-        {menu.length > 0 && qty === 0 && (
+        {menu.length > 0 && shown.length === 0 && <Text style={[ui.foot, { textAlign: 'center', marginTop: 12 }]}>{'Tidak ada menu bernama "' + query.trim() + '"'}</Text>}
+        {menu.length > 0 && qty === 0 && shown.length > 0 && (
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 18 }}>
             <Icon name="hand-left-outline" size={16} color={C.faint} style={{ marginRight: 8 }} />
             <Text style={ui.foot}>Ketuk menu untuk menambah ke pesanan</Text>

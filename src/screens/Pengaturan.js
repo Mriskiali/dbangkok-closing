@@ -194,7 +194,7 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged, daySt
         <ListRow icon="trash-outline" tone="red" title="Hapus semua transaksi" sub="Menu dan nama usaha tidak ikut terhapus" onPress={doWipe} disabled={busy} />
       </Group>
 
-      <Text style={[ui.sub, { textAlign: 'center', marginTop: 22 }]}>Kasir Closing v2.0, database SQLite di HP</Text>
+      <Text style={[ui.sub, { textAlign: 'center', marginTop: 22 }]}>Kasir Closing v2.1, database SQLite di HP</Text>
     </ScrollView>
   );
 }

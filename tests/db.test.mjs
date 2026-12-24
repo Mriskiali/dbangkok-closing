@@ -5,7 +5,7 @@ import {
   initDb, getSettings, setSetting, listMenu, addMenu, updateMenu, deleteMenu,
   addTrx, listTrx, deleteTrx, dayStats, countTrx, getDaily, setModal, setCounted,
   listExpenses, addExpense, deleteExpense, monthReport, exportAll, exportCsv, setNote, SCHEMA_VERSION, rangeReport, moveMenu,
-  parseBackup, importAll, wipeTransactions,
+  parseBackup, importAll, wipeTransactions, setMenuLook, clearMenu,
 } from '../src/db.js';
 import { onlyNum, rp, csvCell, groupDigits, glyphFor, initialOf, businessDate, compactRp, niceMax, insights, monthTotals, lastDays, dayStartMinutes, minToHHMM, dateKey, shiftMonth, monthKey } from '../src/format.js';
 
@@ -191,7 +191,7 @@ test('parseBackup membersihkan data rusak dan menghitung ulang total', () => {
       ],
     },
   });
-  assert.deepEqual(p.menu, [{ id: 'x', name: 'Es', price: 0, sort: 1 }]);
+  assert.deepEqual(p.menu, [{ id: 'x', name: 'Es', price: 0, sort: 1, icon: 'fruit:minum', color: '' }]);
   assert.equal(p.trx.length, 1);
   assert.equal(p.trx[0].total, 2000);
   assert.equal(p.trx[0].pay, 'Tunai');
@@ -279,6 +279,7 @@ test('migrasi: database versi 1 (tanpa kolom note) naik ke versi 2 tanpa kehilan
   assert.equal((await getSettings(db)).business_name, 'Toko Lama');
   assert.equal(await countTrx(db), 1);
   assert.equal((await listMenu(db)).length, 1, 'tidak seed ulang menu');
+  assert.equal((await listMenu(db))[0].icon, 'fruit:mangga', 'menu lama keep gambar buah');
   await setNote(db, '2026-12-20', 'selisih karena kembalian');
   assert.equal((await getDaily(db, '2026-12-20')).note, 'selisih karena kembalian');
   assert.equal((await getDaily(db, '2026-12-20')).modal, 50000, 'catatan tidak menimpa modal');
@@ -554,4 +555,30 @@ test('insights, monthTotals, lastDays', () => {
   assert.equal(m.length, 12); assert.deepEqual([m[0].omzet, m[0].n, m[11].omzet, m[5].omzet], [15, 3, 7, 0]);
   assert.deepEqual(lastDays('2026-03-02', 4), ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02']);
   assert.deepEqual(lastDays('2027-01-02', 3), ['2026-12-31', '2027-01-01', '2027-01-02']);
+});
+
+test('tampilan menu: ikon dan warna disimpan, ikut backup, menu kosong', async () => {
+  const db = await fresh();
+  assert.deepEqual((await listMenu(db)).map((m) => m.icon), ['fruit:mangga', 'fruit:jambu']);
+  const id = await addMenu(db, { name: 'Kopi Susu', price: 12000 });
+  let m = (await listMenu(db)).find((x) => x.id === id);
+  assert.equal(m.icon, ''); assert.equal(m.color, '');
+  await setMenuLook(db, id, { icon: 'cafe', color: 'biru' });
+  m = (await listMenu(db)).find((x) => x.id === id);
+  assert.equal(m.icon, 'cafe'); assert.equal(m.color, 'biru');
+  const bak = await exportAll(db);
+  const db2 = await fresh();
+  await importAll(db2, bak);
+  m = (await listMenu(db2)).find((x) => x.id === id);
+  assert.equal(m.icon, 'cafe'); assert.equal(m.color, 'biru');
+  // backup lama tanpa ikon: menu buah tetap bergambar, lainnya huruf awal
+  const old = { app: 'kasir-closing', version: 1, data: { menu: [{ id: 'a', name: 'Jeruk Peras', price: 5000 }, { id: 'b', name: 'Kerupuk', price: 1000 }], trx: [], daily: [], expenses: [], settings: [] } };
+  const p = parseBackup(JSON.stringify(old));
+  assert.deepEqual(p.menu.map((x) => x.icon), ['fruit:jeruk', '']);
+  // input aneh dibersihkan
+  const bad = { app: 'kasir-closing', version: 1, data: { menu: [{ id: 'z', name: 'X', price: 1, icon: '<b>x</b>', color: '#f00;' }], trx: [], daily: [], expenses: [], settings: [] } };
+  const q = parseBackup(JSON.stringify(bad)).menu[0];
+  assert.ok(/^[a-z0-9:-]*$/i.test(q.icon)); assert.ok(/^[a-z]*$/.test(q.color));
+  await clearMenu(db);
+  assert.equal((await listMenu(db)).length, 0);
 });

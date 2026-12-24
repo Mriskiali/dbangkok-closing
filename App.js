@@ -8,7 +8,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as SQLite from 'expo-sqlite';
 
-import { initDb, getSettings, setSetting, listMenu, countTrx, DEFAULT_BUSINESS_NAME } from './src/db.js';
+import { initDb, getSettings, setSetting, listMenu, countTrx, clearMenu, DEFAULT_BUSINESS_NAME } from './src/db.js';
 import { businessDate, dayStartMinutes, prettyDate } from './src/format.js';
 import { ThemeProvider, useTheme, useStyles, mkUi, F, T } from './src/theme.js';
 import { setHaptics, hap } from './src/haptics.js';
@@ -226,6 +226,7 @@ function Chrome({ ready, db, err, retry, settings, menu, rev, epoch, tab, setTab
     body = (
       <Laporan
         db={db}
+        menu={menu}
         rev={rev}
         todayKey={todayKey}
         goKasir={goKasir}
@@ -286,9 +287,10 @@ function Welcome({ visible, db, onDone, bump }) {
   const { C } = useTheme();
   const ui = useStyles(mkUi);
   const [name, setName] = useState('');
-  const finish = async (save) => {
+  const finish = async (save, emptyMenu) => {
     try {
       if (save && name.trim()) await setSetting(db, 'business_name', name.trim());
+      if (emptyMenu) await clearMenu(db);
       await setSetting(db, 'onboarded', '1');
       bump();
     } catch (_e) {
@@ -304,10 +306,11 @@ function Welcome({ visible, db, onDone, bump }) {
         </View>
         <Text style={[ui.sub, { textAlign: 'center' }]}>Catat jualan, hitung closing, dan lihat laporan. Semua jalan tanpa internet dan tersimpan di HP ini.</Text>
       </View>
-      <Field label="Nama usaha" hint="Menu Mangga dan Jambu Bangkok sudah disiapkan. Bisa diubah kapan saja di tab Menu.">
+      <Field label="Nama usaha" hint="Dua menu contoh (Mangga dan Jambu Bangkok) sudah disiapkan. Ubah atau hapus kapan saja di tab Menu, atau mulai dengan menu kosong.">
         <Input value={name} onChangeText={setName} placeholder="Contoh: Kedai Buah Segar" returnKeyType="done" />
       </Field>
       <Btn title="Mulai jualan" icon="arrow-forward" onPress={() => finish(true)} />
+      <Btn title="Mulai dengan menu kosong" kind="soft" onPress={() => finish(true, true)} style={{ marginTop: 8 }} />
       <TouchableOpacity onPress={() => finish(false)} style={{ alignItems: 'center', minHeight: 44, justifyContent: 'center', marginTop: 4 }} accessibilityRole="button">
         <Text style={[ui.sub, { fontFamily: F.s }]}>Lewati dulu</Text>
       </TouchableOpacity>

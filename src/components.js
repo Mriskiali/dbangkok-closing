@@ -3,7 +3,8 @@ import { View, Text, TextInput, TouchableOpacity, Modal, Pressable, ScrollView, 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { R, F, T, money, useTheme, useStyles, mkUi } from './theme.js';
 import { Fruit } from './fruit.js';
-import { glyphFor, groupDigits, initialOf, minToHHMM, MAX_DAY_START } from './format.js';
+import { colorFor } from './look.js';
+import { groupDigits, initialOf, minToHHMM, MAX_DAY_START } from './format.js';
 import { hap } from './haptics.js';
 
 export function Icon({ name, size = 20, color, style }) {
@@ -229,20 +230,14 @@ export function Toggle({ value, onChange, label }) {
 
 // ---------------------------------------------------------------- bagian lain
 
-const PASTEL_L = ['#FFF1C9', '#DDF3E4', '#E4EEFB', '#FCE4EC', '#EFE6FA', '#FFE8D6'];
-const PASTEL_D = ['#3A3015', '#173222', '#1B2A3D', '#3A1D28', '#2B2240', '#3B2A1A'];
-
-export function Avatar({ name, size = 44, bg }) {
+export function Avatar({ name, icon, color, size = 44, bg }) {
   const { C } = useTheme();
-  const g = glyphFor(name);
-  let h = 0;
-  for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) % 997;
-  const pal = C.dark ? PASTEL_D : PASTEL_L;
-  return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: bg || pal[h % pal.length], alignItems: 'center', justifyContent: 'center' }}>
-      {g ? <Fruit kind={g} size={size * 0.68} /> : <Text style={{ fontSize: size * 0.4, fontFamily: F.x, color: C.ink }}>{initialOf(name)}</Text>}
-    </View>
-  );
+  const bgc = bg || colorFor(color, C.dark, name);
+  let inner;
+  if (icon && icon.startsWith('fruit:')) inner = <Fruit kind={icon.slice(6)} size={size * 0.68} />;
+  else if (icon) inner = <Ionicons name={icon} size={size * 0.5} color={C.ink} />;
+  else inner = <Text style={{ fontSize: size * 0.4, fontFamily: F.x, color: C.ink }}>{initialOf(name)}</Text>;
+  return <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: bgc, alignItems: 'center', justifyContent: 'center' }}>{inner}</View>;
 }
 
 const mkMisc = (C) =>
