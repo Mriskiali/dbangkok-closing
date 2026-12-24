@@ -83,31 +83,24 @@ export const csvCell = (v) => {
 // "1500000" -> "1.500.000" (buat tampilan di kotak input uang)
 export const groupDigits = (s) => String(s ?? '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
-// Emoji buah/minuman dari nama menu supaya kasir cepat mengenali. null kalau tidak dikenal.
-const EMOJI = [
-  [/jeruk nipis|lemon|lime/i, '🍋'],
-  [/mangga|mango/i, '🥭'],
-  [/jambu|guava/i, '🍏'],
-  [/apel|apple/i, '🍎'],
-  [/jeruk|orange/i, '🍊'],
-  [/semangka/i, '🍉'],
-  [/melon/i, '🍈'],
-  [/nanas|nenas|pineapple/i, '🍍'],
-  [/anggur|grape/i, '🍇'],
-  [/pisang|banana/i, '🍌'],
-  [/stroberi|strawberry/i, '🍓'],
-  [/kelapa|coconut/i, '🥥'],
-  [/alpukat|avocado/i, '🥑'],
-  [/kiwi/i, '🥝'],
-  [/persik|peach/i, '🍑'],
-  [/ceri|cherry/i, '🍒'],
-  [/\bpir\b|pear/i, '🍐'],
-  [/sambal|cabe|cabai|pedas|rujak/i, '🌶️'],
-  [/\b(es|jus|juice|teh|kopi|susu|boba|minum)\b/i, '🥤'],
+// Jenis gambar buah/minuman dari nama menu (digambar sendiri di src/fruit.js). null kalau tidak dikenal.
+const GLYPHS = [
+  [/jeruk nipis|lemon|lime/i, 'lemon'],
+  [/mangga|mango/i, 'mangga'],
+  [/jambu|guava/i, 'jambu'],
+  [/apel|apple/i, 'apel'],
+  [/jeruk|orange/i, 'jeruk'],
+  [/semangka|melon/i, 'semangka'],
+  [/nanas|nenas|pineapple/i, 'nanas'],
+  [/anggur|grape/i, 'anggur'],
+  [/pisang|banana/i, 'pisang'],
+  [/stroberi|strawberry/i, 'stroberi'],
+  [/sambal|cabe|cabai|pedas|rujak/i, 'cabai'],
+  [/\b(es|jus|juice|teh|kopi|susu|boba|minum)\b/i, 'minum'],
 ];
-export const emojiFor = (name) => {
+export const glyphFor = (name) => {
   const n = String(name || '');
-  for (const [re, e] of EMOJI) if (re.test(n)) return e;
+  for (const [re, g] of GLYPHS) if (re.test(n)) return g;
   return null;
 };
 

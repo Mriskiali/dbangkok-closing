@@ -13,6 +13,7 @@ import { businessDate, dayStartMinutes, prettyDate } from './src/format.js';
 import { ThemeProvider, useTheme, useStyles, mkUi, F, T } from './src/theme.js';
 import { setHaptics, hap } from './src/haptics.js';
 import { Icon, Btn, Input, Field, Sheet, DialogHost } from './src/components.js';
+import { Fruit } from './src/fruit.js';
 import Kasir from './src/screens/Kasir.js';
 import Closing from './src/screens/Closing.js';
 import Laporan from './src/screens/Laporan.js';
@@ -299,7 +300,7 @@ function Welcome({ visible, db, onDone, bump }) {
     <Sheet visible={visible} onClose={() => finish(false)} title="Selamat datang">
       <View style={{ alignItems: 'center', marginBottom: 14 }}>
         <View style={{ width: 64, height: 64, borderRadius: 20, backgroundColor: C.mangoSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
-          <Text style={{ fontSize: 34 }}>🥭</Text>
+          <Fruit kind="mangga" size={42} />
         </View>
         <Text style={[ui.sub, { textAlign: 'center' }]}>Catat jualan, hitung closing, dan lihat laporan. Semua jalan tanpa internet dan tersimpan di HP ini.</Text>
       </View>
