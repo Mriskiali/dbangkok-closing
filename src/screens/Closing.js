@@ -1,13 +1,59 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Share, StyleSheet } from 'react-native';
+import { captureRef } from 'react-native-view-shot';
+import * as Sharing from 'expo-sharing';
 import { listTrx, getDaily, listExpenses, setModal, setCounted, setNote, addExpense, deleteExpense, deleteTrx } from '../db.js';
 import { rp, onlyNum, prettyDate, timeStr, dateKey, parseKey } from '../format.js';
-import { C, R, ui, money } from '../theme.js';
-import { Icon, IconBtn, Btn, Input, MoneyInput, Field, Step, Empty, alert } from '../components.js';
+import { R, F, T, money, useTheme, useStyles, useSpace, mkUi } from '../theme.js';
+import { hap } from '../haptics.js';
+import { Icon, IconBtn, Btn, Input, MoneyInput, Field, Step, Empty, ScreenTitle, alert } from '../components.js';
+
+const mk = (C) =>
+  StyleSheet.create({
+    dateNav: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderRadius: R.card, padding: 2, marginBottom: 12 },
+    navBtn: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
+    dateText: { ...T.headline, color: C.text },
+    dateBack: { ...T.footnote, fontFamily: F.b, color: C.mangoDeep, marginTop: 1 },
+    hero: { backgroundColor: C.inkBg, borderRadius: R.card, paddingHorizontal: 18, paddingVertical: 16 },
+    heroLabel: { ...T.footnote, fontFamily: F.s, color: C.heroLabel },
+    heroValue: { color: C.mango, fontSize: 40, lineHeight: 48, ...money },
+    heroSub: { ...T.footnote, color: C.heroSub, marginBottom: 12 },
+    split: { height: 8, borderRadius: 4, overflow: 'hidden', flexDirection: 'row', marginBottom: 8 },
+    dot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
+    legend: { ...T.footnote, fontFamily: F.s, color: '#E6F3EC' },
+    prog: { flexDirection: 'row', marginTop: 12 },
+    progSeg: { flex: 1, height: 5, borderRadius: 3, marginRight: 4, backgroundColor: 'rgba(255,255,255,0.18)' },
+    progOn: { backgroundColor: '#7BD3A0' },
+    progText: { ...T.footnote, color: C.heroSub, marginTop: 6 },
+    qtyChip: { minWidth: 40, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 9, backgroundColor: C.mangoSoft, alignItems: 'center', marginRight: 10 },
+    qtyChipText: { color: C.mangoDeep, fontSize: 14, ...money },
+    amount: { fontSize: 16, color: C.text, ...money },
+    calc: { backgroundColor: C.fill, borderRadius: R.input, padding: 14 },
+    verdict: { flexDirection: 'row', alignItems: 'center', borderRadius: R.input, padding: 14, marginTop: 4 },
+    trxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 8, paddingHorizontal: 4, minHeight: 44 },
+    rowText: { ...T.body, color: C.text },
+    // struk (selalu terang supaya gambar yang dibagikan konsisten)
+    receipt: { backgroundColor: '#FFFDF7', borderRadius: 6, paddingHorizontal: 20, paddingVertical: 22 },
+    rName: { fontFamily: F.x, fontSize: 18, color: '#14201A', textAlign: 'center', letterSpacing: -0.3 },
+    rDate: { fontFamily: F.m, fontSize: 12.5, color: '#6B6A60', textAlign: 'center', marginTop: 2 },
+    rDash: { color: '#BDB6A4', letterSpacing: 2, marginVertical: 10, fontSize: 12 },
+    rRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
+    rText: { fontFamily: F.m, fontSize: 13.5, color: '#2A2F2B', flexShrink: 1, paddingRight: 8 },
+    rVal: { fontFamily: F.b, fontSize: 13.5, color: '#14201A', fontVariant: ['tabular-nums'] },
+    rNetLabel: { fontFamily: F.x, fontSize: 15, color: '#14201A' },
+    rNet: { fontFamily: F.x, fontSize: 24, color: '#0F3D2E', fontVariant: ['tabular-nums'], letterSpacing: -0.5 },
+    rNote: { fontFamily: F.m, fontSize: 12.5, color: '#4A4F4A', marginTop: 8, fontStyle: 'italic' },
+    rFoot: { fontFamily: F.m, fontSize: 11, color: '#A29B88', textAlign: 'center', marginTop: 14 },
+  });
 
 // Parent memberi `key` = tanggal + epoch, jadi komponen ini di-mount ulang kalau tanggal ganti
 // atau data habis di-import. Isian modal/uang laci disimpan lokal dan langsung ditulis ke DB setiap mengetik.
-export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey, bizName, goKasir }) {
+export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey, bizName, goKasir, subtitle }) {
+  const { C } = useTheme();
+  const s = useStyles(mk);
+  const ui = useStyles(mkUi);
+  const space = useSpace();
+  const receiptRef = useRef(null);
   const [trx, setTrx] = useState([]);
   const [exps, setExps] = useState([]);
   const [modalTxt, setModalTxt] = useState('');
@@ -89,6 +135,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
       await addExpense(db, viewDate, expLabel.trim() || 'Pengeluaran', amount);
       setExpLabel('');
       setExpAmt('');
+      hap.success();
       bump();
     } catch (e) {
       alert('Pengeluaran belum tersimpan', String((e && e.message) || e) + '\n\nCoba tambah lagi.', [{ text: 'OK' }], { tone: 'bad' });
@@ -100,6 +147,19 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
       { text: 'Batal', style: 'cancel' },
       { text: 'Hapus', style: 'destructive', onPress: () => deleteTrx(db, id).then(bump).catch(() => {}) },
     ]);
+
+  const shareImage = async () => {
+    try {
+      const uri = await captureRef(receiptRef, { format: 'png', quality: 1, result: 'tmpfile' });
+      if (!(await Sharing.isAvailableAsync())) {
+        alert('Tidak bisa membagikan', 'Menu bagikan tidak tersedia di perangkat ini. Pakai "Bagikan teks" saja.', [{ text: 'OK' }], { tone: 'warn' });
+        return;
+      }
+      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Bagikan struk closing' });
+    } catch (e) {
+      alert('Struk belum bisa dibagikan', String((e && e.message) || e) + '\n\nCoba "Bagikan teks".', [{ text: 'OK' }], { tone: 'bad' });
+    }
+  };
 
   const share = async () => {
     const L = [];
@@ -134,10 +194,15 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
     }
   };
 
+  const steps = [trx.length > 0, modal > 0, counted != null];
+  const stepsDone = steps.filter(Boolean).length;
+  const dash = '- '.repeat(60);
+
   return (
-    <ScrollView contentContainerStyle={ui.pad} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={[ui.pad, { paddingBottom: space }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScreenTitle title="Closing" subtitle={subtitle} />
       <View style={s.dateNav}>
-        <TouchableOpacity style={s.navBtn} onPress={() => shift(-1)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+        <TouchableOpacity style={s.navBtn} onPress={() => shift(-1)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }} accessibilityRole="button" accessibilityLabel="Hari sebelumnya">
           <Icon name="chevron-back" size={22} color={C.ink} />
         </TouchableOpacity>
         <View style={{ flex: 1, alignItems: 'center' }}>
@@ -148,7 +213,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
             </TouchableOpacity>
           )}
         </View>
-        <TouchableOpacity style={[s.navBtn, isToday && { opacity: 0.25 }]} onPress={() => shift(1)} disabled={isToday} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+        <TouchableOpacity style={[s.navBtn, isToday && { opacity: 0.25 }]} onPress={() => shift(1)} disabled={isToday} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }} accessibilityRole="button" accessibilityLabel="Hari berikutnya">
           <Icon name="chevron-forward" size={22} color={C.ink} />
         </TouchableOpacity>
       </View>
@@ -175,9 +240,15 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
           <View style={[s.dot, { backgroundColor: '#7BD3A0', marginLeft: 16 }]} />
           <Text style={s.legend}>QRIS {rp(qris)}</Text>
         </View>
+        <View style={s.prog} accessibilityLabel={'Progres closing ' + stepsDone + ' dari 3'}>
+          {steps.map((on, i) => (
+            <View key={i} style={[s.progSeg, on && s.progOn]} />
+          ))}
+        </View>
+        <Text style={s.progText}>{stepsDone === 3 ? 'Closing lengkap' : 'Progres closing: ' + stepsDone + ' dari 3 (penjualan, modal, uang laci)'}</Text>
       </View>
 
-      <Step n={1} title="Cek penjualan" hint="Barang yang terjual hari ini" />
+      <Step n={1} title="Cek penjualan" hint="Barang yang terjual hari ini" done={trx.length > 0} />
       <View style={ui.card}>
         {perItem.length === 0 ? (
           <Empty
@@ -194,7 +265,7 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
                 <View style={s.qtyChip}>
                   <Text style={s.qtyChipText}>{i.qty}x</Text>
                 </View>
-                <Text style={{ flex: 1, fontSize: 16, fontWeight: '600', color: C.text }}>{i.name}</Text>
+                <Text style={[s.rowText, { flex: 1, fontFamily: F.s }]}>{i.name}</Text>
                 <Text style={s.amount}>{rp(i.sum)}</Text>
               </View>
             </View>
@@ -202,13 +273,13 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
         )}
       </View>
 
-      <Step n={2} title="Catat pengeluaran" hint="Belanja atau biaya yang dibayar dari uang laci" />
+      <Step n={2} title="Catat pengeluaran" hint="Belanja atau biaya yang dibayar dari uang laci" done={exps.length > 0} />
       <View style={ui.card}>
         {exps.map((e, idx) => (
           <View key={e.id}>
             {idx > 0 && <View style={ui.divider} />}
             <View style={ui.row}>
-              <Text style={{ flex: 1, fontSize: 16, color: C.text }}>{e.label}</Text>
+              <Text style={[s.rowText, { flex: 1 }]}>{e.label}</Text>
               <Text style={[s.amount, { marginRight: 10 }]}>{rp(e.amount)}</Text>
               <IconBtn name="close-circle" color={C.muted} label={'Hapus pengeluaran ' + e.label} onPress={() => delExp(e.id)} style={{ marginRight: -8 }} />
             </View>
@@ -224,65 +295,124 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
         <Btn title="Tambah pengeluaran" icon="add" kind="outline" onPress={addExp} disabled={!onlyNum(expAmt)} />
       </View>
 
-      <Step n={3} title="Hitung kas laci" hint="Cocokkan uang tunai di laci dengan catatan" />
+      <Step n={3} title="Hitung kas laci" hint="Cocokkan uang tunai di laci dengan catatan" done={counted != null} />
       <View style={ui.card}>
         <Field label="Modal awal" hint="Uang kembalian di laci sebelum mulai jualan">
           <MoneyInput value={modalTxt} onChange={onModal} placeholder="Contoh: 100.000" />
         </Field>
         <View style={s.calc}>
           <View style={ui.row}>
-            <Text style={{ flex: 1, fontSize: 15, color: C.muted }}>Kas seharusnya</Text>
-            <Text style={[s.amount, { fontSize: 22, color: C.ink }]}>{rp(kasLaci)}</Text>
+            <Text style={[ui.sub, { flex: 1 }]}>Kas seharusnya</Text>
+            <Text style={[s.amount, { fontSize: 24, color: C.ink }]}>{rp(kasLaci)}</Text>
           </View>
-          <Text style={[ui.sub, { marginTop: 4 }]}>
+          <Text style={[ui.foot, { marginTop: 4 }]}>
             Modal {rp(modal)} + tunai {rp(tunai)} - pengeluaran {rp(keluar)}
           </Text>
         </View>
-        <Field label="Uang di laci sekarang" hint="Hitung uang tunai di laci setelah tutup. QRIS tidak dihitung karena masuk rekening." style={{ marginTop: 14 }}>
+        <Field label="Uang di laci sekarang" hint="Hitung uang tunai di laci setelah tutup. QRIS tidak dihitung karena masuk rekening." style={{ marginTop: 16 }}>
           <MoneyInput value={countedTxt} onChange={onCounted} placeholder="Contoh: 250.000" />
         </Field>
-        <Field label="Catatan closing (opsional)" hint="Tersimpan otomatis dan ikut di rekap yang dibagikan." style={{ marginTop: 14 }}>
+        <Field label="Catatan closing (opsional)" hint="Tersimpan otomatis dan ikut di rekap yang dibagikan." style={{ marginTop: 4 }}>
           <Input
             placeholder="Contoh: selisih karena kembalian kurang Rp 1.000"
             value={noteTxt}
             onChangeText={onNote}
             multiline
             maxLength={300}
-            style={{ minHeight: 64, paddingTop: 12, textAlignVertical: 'top' }}
+            style={{ minHeight: 68, paddingTop: 12, textAlignVertical: 'top' }}
           />
         </Field>
         {selisih != null && (
           <View style={[s.verdict, { backgroundColor: selisih === 0 ? C.guavaSoft : C.chiliSoft }]}>
-            <Icon name={selisih === 0 ? 'checkmark-circle' : 'alert-circle'} size={24} color={selisih === 0 ? C.guava : C.chili} style={{ marginRight: 10 }} />
+            <Icon name={selisih === 0 ? 'checkmark-circle' : 'alert-circle'} size={26} color={selisih === 0 ? C.guava : C.chili} style={{ marginRight: 10 }} />
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 16, fontWeight: '800', color: selisih === 0 ? C.guava : C.chili }}>
-                {selisih === 0 ? 'Kas pas' : selisih > 0 ? 'Uang lebih ' + rp(selisih) : 'Uang kurang ' + rp(-selisih)}
-              </Text>
-              {selisih !== 0 && <Text style={ui.sub}>Cek lagi transaksi dan pengeluaran yang belum tercatat.</Text>}
+              <Text style={[T.headline, { color: selisih === 0 ? C.guava : C.chili }]}>{selisih === 0 ? 'Kas pas' : selisih > 0 ? 'Uang lebih ' + rp(selisih) : 'Uang kurang ' + rp(-selisih)}</Text>
+              {selisih !== 0 && <Text style={ui.foot}>Cek lagi transaksi dan pengeluaran yang belum tercatat.</Text>}
             </View>
           </View>
         )}
       </View>
 
-      <View style={[ui.card, { marginTop: 18 }]}>
-        <Text style={ui.title}>Hasil closing</Text>
-        <View style={[ui.lineRow, { marginTop: 6 }]}>
-          <Text style={{ flex: 1, fontSize: 15, color: C.muted }}>Omzet</Text>
-          <Text style={s.amount}>{rp(omzet)}</Text>
+      <Step n={4} title="Hasil closing" hint="Struk ini bisa dibagikan sebagai gambar" done={steps.every(Boolean)} />
+      <View ref={receiptRef} collapsable={false} style={s.receipt} testID="receipt">
+        <Text style={s.rName}>{bizName}</Text>
+        <Text style={s.rDate}>Closing, {prettyDate(viewDate)}</Text>
+        <Text style={s.rDash} numberOfLines={1}>
+          {dash}
+        </Text>
+        {perItem.length === 0 ? (
+          <Text style={s.rText}>Belum ada penjualan</Text>
+        ) : (
+          perItem.map((i) => (
+            <View key={i.name} style={s.rRow}>
+              <Text style={s.rText}>
+                {i.qty}x {i.name}
+              </Text>
+              <Text style={s.rVal}>{rp(i.sum)}</Text>
+            </View>
+          ))
+        )}
+        <Text style={s.rDash} numberOfLines={1}>
+          {dash}
+        </Text>
+        <View style={s.rRow}>
+          <Text style={s.rText}>Omzet ({trx.length} transaksi)</Text>
+          <Text style={s.rVal}>{rp(omzet)}</Text>
         </View>
-        <View style={ui.lineRow}>
-          <Text style={{ flex: 1, fontSize: 15, color: C.muted }}>Pengeluaran</Text>
-          <Text style={s.amount}>- {rp(keluar)}</Text>
+        <View style={s.rRow}>
+          <Text style={s.rText}>   Tunai</Text>
+          <Text style={s.rVal}>{rp(tunai)}</Text>
         </View>
-        <View style={ui.divider} />
-        <View style={ui.lineRow}>
-          <Text style={{ flex: 1, fontSize: 16, fontWeight: '800', color: C.text }}>Pendapatan bersih</Text>
-          <Text style={[s.amount, { fontSize: 26, color: bersih >= 0 ? C.guava : C.chili }]}>{rp(bersih)}</Text>
+        <View style={s.rRow}>
+          <Text style={s.rText}>   QRIS</Text>
+          <Text style={s.rVal}>{rp(qris)}</Text>
         </View>
-        <Btn title="Bagikan rekap closing" icon="share-social-outline" onPress={share} style={{ marginTop: 12 }} />
+        <View style={s.rRow}>
+          <Text style={s.rText}>Pengeluaran</Text>
+          <Text style={s.rVal}>- {rp(keluar)}</Text>
+        </View>
+        {exps.map((e) => (
+          <View key={e.id} style={s.rRow}>
+            <Text style={[s.rText, { color: '#77766B' }]}>   {e.label}</Text>
+            <Text style={[s.rVal, { color: '#77766B' }]}>{rp(e.amount)}</Text>
+          </View>
+        ))}
+        <View style={s.rRow}>
+          <Text style={s.rText}>Modal awal</Text>
+          <Text style={s.rVal}>{rp(modal)}</Text>
+        </View>
+        <View style={s.rRow}>
+          <Text style={s.rText}>Kas seharusnya</Text>
+          <Text style={s.rVal}>{rp(kasLaci)}</Text>
+        </View>
+        {counted != null && (
+          <>
+            <View style={s.rRow}>
+              <Text style={s.rText}>Uang di laci</Text>
+              <Text style={s.rVal}>{rp(counted)}</Text>
+            </View>
+            <View style={s.rRow}>
+              <Text style={s.rText}>Selisih</Text>
+              <Text style={[s.rVal, { color: selisih === 0 ? '#23894C' : '#D7263D' }]}>{selisih === 0 ? 'pas' : (selisih > 0 ? 'lebih ' : 'kurang ') + rp(Math.abs(selisih))}</Text>
+            </View>
+          </>
+        )}
+        <Text style={s.rDash} numberOfLines={1}>
+          {dash}
+        </Text>
+        <View style={[s.rRow, { alignItems: 'center' }]}>
+          <Text style={s.rNetLabel}>Pendapatan bersih</Text>
+          <Text style={[s.rNet, bersih < 0 && { color: '#D7263D' }]}>{rp(bersih)}</Text>
+        </View>
+        {!!noteTxt.trim() && <Text style={s.rNote}>Catatan: {noteTxt.trim()}</Text>}
+        <Text style={s.rFoot}>Dibuat dengan Kasir Closing</Text>
+      </View>
+      <View style={{ flexDirection: 'row', marginTop: 12 }}>
+        <Btn title="Bagikan struk" icon="image-outline" onPress={shareImage} style={{ flex: 1, marginRight: 8 }} />
+        <Btn title="Bagikan teks" icon="share-social-outline" kind="soft" onPress={share} style={{ flex: 1 }} />
       </View>
 
-      <TouchableOpacity style={s.trxHead} onPress={() => setShowTrx((v) => !v)} activeOpacity={0.7}>
+      <TouchableOpacity style={s.trxHead} onPress={() => setShowTrx((v) => !v)} activeOpacity={0.7} accessibilityRole="button">
         <Text style={ui.title}>Daftar transaksi ({trx.length})</Text>
         <Icon name={showTrx ? 'chevron-up' : 'chevron-down'} size={22} color={C.muted} />
       </TouchableOpacity>
@@ -294,10 +424,10 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
               {idx > 0 && <View style={ui.divider} />}
               <View style={ui.row}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '800', color: C.text }}>
+                  <Text style={[ui.title, { fontSize: 14.5 }]}>
                     {timeStr(t.ts)}  {t.pay}
                   </Text>
-                  <Text style={ui.sub}>{t.items.map((i) => i.name + ' x' + i.qty).join(', ')}</Text>
+                  <Text style={ui.foot}>{t.items.map((i) => i.name + ' x' + i.qty).join(', ')}</Text>
                 </View>
                 <Text style={[s.amount, { marginRight: 10 }]}>{rp(t.total)}</Text>
                 <IconBtn name="trash-outline" color={C.chili} size={20} label="Hapus transaksi" onPress={() => delTrx(t.id)} style={{ marginRight: -8 }} />
@@ -309,23 +439,3 @@ export default function Closing({ db, rev, bump, viewDate, setViewDate, todayKey
     </ScrollView>
   );
 }
-
-const s = StyleSheet.create({
-  dateNav: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: R.card, paddingVertical: 2, paddingHorizontal: 2, marginBottom: 10 },
-  navBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  dateText: { fontSize: 16, fontWeight: '700', color: C.text, letterSpacing: -0.3 },
-  dateBack: { fontSize: 12, fontWeight: '700', color: C.mangoDeep, marginTop: 1 },
-  hero: { backgroundColor: C.ink, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14 },
-  heroLabel: { color: '#9FD3B8', fontSize: 13, fontWeight: '600' },
-  heroValue: { color: C.mango, fontSize: 38, lineHeight: 44, ...money },
-  heroSub: { color: '#CFE8DB', fontSize: 13, marginBottom: 12 },
-  split: { height: 8, borderRadius: 4, overflow: 'hidden', flexDirection: 'row', marginBottom: 8 },
-  dot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
-  legend: { color: '#E6F3EC', fontSize: 13, fontWeight: '600' },
-  qtyChip: { minWidth: 38, paddingVertical: 3, paddingHorizontal: 8, borderRadius: 8, backgroundColor: C.mangoSoft, alignItems: 'center', marginRight: 10 },
-  qtyChipText: { color: C.mangoDeep, fontSize: 14, ...money },
-  amount: { fontSize: 16, color: C.text, ...money },
-  calc: { backgroundColor: C.paper, borderRadius: 10, padding: 12 },
-  verdict: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, padding: 12 },
-  trxHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, marginBottom: 8, paddingHorizontal: 4, minHeight: 44 },
-});

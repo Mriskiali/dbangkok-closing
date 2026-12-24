@@ -128,3 +128,50 @@ export const niceMax = (v) => {
   for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
   return 10 * p;
 };
+
+// ---------------------------------------------------------------- ringkasan laporan
+
+
+// Dari daftar hari ({date, omzet, n}) cari hari terbaik dan hari dalam seminggu yang biasanya paling ramai.
+// Butuh minimal 3 hari yang ada penjualan, kalau kurang tidak ada kesimpulan.
+export function insights(days) {
+  const sel = (days || []).filter((d) => d.omzet > 0);
+  if (sel.length < 3) return null;
+  const best = sel.reduce((a, b) => (b.omzet > a.omzet ? b : a));
+  const g = {};
+  sel.forEach((d) => {
+    const w = parseKey(d.date).getDay();
+    g[w] = g[w] || { sum: 0, n: 0 };
+    g[w].sum += d.omzet;
+    g[w].n += 1;
+  });
+  let bw = null;
+  Object.keys(g).forEach((w) => {
+    const avg = Math.round(g[w].sum / g[w].n);
+    if (!bw || avg > bw.avg) bw = { weekday: Number(w), name: HARI[w], avg, n: g[w].n };
+  });
+  return { best: { date: best.date, omzet: best.omzet }, weekday: bw };
+}
+
+// Total per bulan untuk satu tahun (12 elemen), dari daftar hari
+export function monthTotals(days, year) {
+  const out = Array.from({ length: 12 }, (_, i) => ({ k: year + '-' + pad(i + 1), month: i + 1, omzet: 0, n: 0 }));
+  (days || []).forEach((d) => {
+    if (String(d.date).slice(0, 4) !== String(year)) return;
+    const m = Number(String(d.date).slice(5, 7));
+    if (m >= 1 && m <= 12) {
+      out[m - 1].omzet += d.omzet || 0;
+      out[m - 1].n += d.n || 0;
+    }
+  });
+  return out;
+}
+
+// Tujuh hari berakhir di `endKey` (urut lama ke baru)
+export function lastDays(endKey, count = 7) {
+  const end = parseKey(endKey);
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(end.getFullYear(), end.getMonth(), end.getDate() - (count - 1 - i));
+    return dateKey(d);
+  });
+}

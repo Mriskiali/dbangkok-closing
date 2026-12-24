@@ -124,6 +124,20 @@ export const updateMenu = (db, id, { name, price }) =>
 
 export const deleteMenu = (db, id) => db.runAsync('DELETE FROM menu WHERE id = ?', [id]);
 
+// Geser menu ke atas (dir = -1) atau ke bawah (dir = 1). Urutan dinomori ulang supaya tidak ada nomor kembar.
+export async function moveMenu(db, id, dir) {
+  const rows = await db.getAllAsync('SELECT id FROM menu ORDER BY sort, rowid');
+  const i = rows.findIndex((r) => r.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= rows.length) return false;
+  const ids = rows.map((r) => r.id);
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  await db.withTransactionAsync(async () => {
+    for (let k = 0; k < ids.length; k++) await db.runAsync('UPDATE menu SET sort = ? WHERE id = ?', [k + 1, ids[k]]);
+  });
+  return true;
+}
+
 // ---------------------------------------------------------------- transaksi
 
 export async function addTrx(db, { items, pay, received, dayStartMin = 0 }) {
@@ -212,10 +226,11 @@ export const deleteExpense = (db, id) => db.runAsync('DELETE FROM expenses WHERE
 
 // ---------------------------------------------------------------- laporan bulanan
 
-export async function monthReport(db, ym) {
-  // Rentang tanggal (bukan LIKE) supaya indeks tanggal terpakai. Kunci tanggal selalu YYYY-MM-DD berisi nol di depan.
-  const from = ym + '-01';
-  const to = ym + '-31';
+export const monthReport = (db, ym) => rangeReport(db, ym + '-01', ym + '-31');
+
+// Laporan untuk rentang tanggal bebas (from..to, keduanya ikut). Rentang tanggal (bukan LIKE) supaya
+// indeks tanggal terpakai. Kunci tanggal selalu YYYY-MM-DD berisi nol di depan.
+export async function rangeReport(db, from, to) {
   const days = await db.getAllAsync(
     'SELECT date, COUNT(*) AS n, SUM(total) AS omzet FROM trx WHERE date BETWEEN ? AND ? GROUP BY date',
     [from, to]

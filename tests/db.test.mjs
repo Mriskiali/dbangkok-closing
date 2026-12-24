@@ -4,10 +4,10 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   initDb, getSettings, setSetting, listMenu, addMenu, updateMenu, deleteMenu,
   addTrx, listTrx, deleteTrx, dayStats, countTrx, getDaily, setModal, setCounted,
-  listExpenses, addExpense, deleteExpense, monthReport, exportAll, exportCsv, setNote, SCHEMA_VERSION,
+  listExpenses, addExpense, deleteExpense, monthReport, exportAll, exportCsv, setNote, SCHEMA_VERSION, rangeReport, moveMenu,
   parseBackup, importAll, wipeTransactions,
 } from '../src/db.js';
-import { onlyNum, rp, csvCell, groupDigits, emojiFor, initialOf, businessDate, compactRp, niceMax, dayStartMinutes, minToHHMM, dateKey, shiftMonth, monthKey } from '../src/format.js';
+import { onlyNum, rp, csvCell, groupDigits, emojiFor, initialOf, businessDate, compactRp, niceMax, insights, monthTotals, lastDays, dayStartMinutes, minToHHMM, dateKey, shiftMonth, monthKey } from '../src/format.js';
 
 // Adapter: bikin DatabaseSync (node:sqlite) terlihat seperti API async expo-sqlite
 function makeDb() {
@@ -499,4 +499,59 @@ test('sumbu grafik: niceMax dan compactRp', () => {
   assert.equal(compactRp(12500), '12,5rb');
   assert.equal(compactRp(1000000), '1jt');
   assert.equal(compactRp(1250000), '1,25jt');
+});
+
+test('rangeReport: rentang bebas lintas bulan, ujung ikut, di luar rentang tidak ikut', async () => {
+  const db = await fresh();
+  const put = async (date, price, name = 'A') => {
+    const id = await sale(db, [{ name, price, qty: 1 }]);
+    await db.runAsync('UPDATE trx SET date = ? WHERE id = ?', [date, id]);
+  };
+  await put('2026-11-29', 1); await put('2026-11-30', 10); await put('2026-12-01', 100, 'B'); await put('2026-12-02', 1000); await put('2026-12-03', 10000);
+  await addExpense(db, '2026-12-01', 'x', 7);
+  const r = await rangeReport(db, '2026-11-30', '2026-12-02');
+  assert.equal(r.omzet, 1110); assert.equal(r.n, 3); assert.equal(r.keluar, 7);
+  assert.deepEqual(r.days.map((d) => d.date), ['2026-12-02', '2026-12-01', '2026-11-30']);
+  assert.deepEqual(r.top.map((x) => [x.name, x.qty]), [['A', 2], ['B', 1]]);
+  assert.equal((await rangeReport(db, '2026-01-01', '2026-12-31')).omzet, 11111, 'setahun');
+  assert.equal((await rangeReport(db, '2027-01-01', '2027-12-31')).omzet, 0);
+  assert.deepEqual(await monthReport(db, '2026-12'), await rangeReport(db, '2026-12-01', '2026-12-31'));
+});
+
+test('moveMenu: geser atas/bawah, batas ujung, nomor urut dirapikan', async () => {
+  const db = await fresh();
+  const a = await addMenu(db, { name: 'C', price: 1 });
+  const b = await addMenu(db, { name: 'D', price: 1 });
+  const names = async () => (await listMenu(db)).map((m) => m.name);
+  const base = await names();
+  assert.deepEqual(base.slice(-2), ['C', 'D']);
+  assert.equal(await moveMenu(db, b, -1), true);
+  assert.deepEqual((await names()).slice(-2), ['D', 'C']);
+  assert.equal(await moveMenu(db, b, 1), true);
+  assert.deepEqual((await names()).slice(-2), ['C', 'D']);
+  const first = (await listMenu(db))[0].id;
+  assert.equal(await moveMenu(db, first, -1), false, 'paling atas tidak bisa naik');
+  assert.equal(await moveMenu(db, b, 1), false, 'paling bawah tidak bisa turun');
+  assert.equal(await moveMenu(db, 'tidak-ada', 1), false);
+  await db.runAsync('UPDATE menu SET sort = 5'); // nomor kembar
+  await moveMenu(db, a, -1);
+  const sorts = (await db.getAllAsync('SELECT sort FROM menu ORDER BY sort')).map((r) => r.sort);
+  assert.deepEqual(sorts, sorts.map((_, i) => i + 1));
+  assert.equal((await names()).length, base.length);
+});
+
+test('insights, monthTotals, lastDays', () => {
+  assert.equal(insights([]), null);
+  assert.equal(insights([{ date: '2026-12-01', omzet: 5, n: 1 }, { date: '2026-12-02', omzet: 5, n: 1 }]), null, 'kurang dari 3 hari');
+  // 2026-12-21 Senin, 12-22 Selasa, 12-28 Senin, 12-29 Selasa
+  const i = insights([
+    { date: '2026-12-21', omzet: 100, n: 1 }, { date: '2026-12-22', omzet: 50, n: 1 }, { date: '2026-12-28', omzet: 300, n: 1 },
+    { date: '2026-12-29', omzet: 70, n: 1 }, { date: '2026-12-30', omzet: 0, n: 0 },
+  ]);
+  assert.deepEqual(i.best, { date: '2026-12-28', omzet: 300 });
+  assert.equal(i.weekday.name, 'Senin'); assert.equal(i.weekday.avg, 200); assert.equal(i.weekday.n, 2);
+  const m = monthTotals([{ date: '2026-01-05', omzet: 10, n: 1 }, { date: '2026-01-20', omzet: 5, n: 2 }, { date: '2026-12-31', omzet: 7, n: 1 }, { date: '2025-12-31', omzet: 99, n: 9 }], 2026);
+  assert.equal(m.length, 12); assert.deepEqual([m[0].omzet, m[0].n, m[11].omzet, m[5].omzet], [15, 3, 7, 0]);
+  assert.deepEqual(lastDays('2026-03-02', 4), ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02']);
+  assert.deepEqual(lastDays('2027-01-02', 3), ['2026-12-31', '2027-01-01', '2027-01-02']);
 });

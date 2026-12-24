@@ -3,13 +3,19 @@ import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { setSetting, countTrx, importAll, parseBackup, wipeTransactions, DEFAULT_BUSINESS_NAME } from '../db.js';
 import { exportBackup, exportTransactionsCsv, pickBackupFile } from '../backup.js';
 import { prettyDate, dateKey, timeStr, minToHHMM } from '../format.js';
-import { C, ui } from '../theme.js';
-import { Icon, Input, Field, SectionTitle, Group, ListRow, TimeSheet, alert } from '../components.js';
+import { F, T, R, useTheme, useStyles, useSpace, mkUi } from '../theme.js';
+import { hap, setHaptics } from '../haptics.js';
+import { Icon, Input, Field, SectionTitle, Group, ListRow, Toggle, Seg, TimeSheet, ScreenTitle, alert } from '../components.js';
 
 const errMsg = (e) => String((e && e.message) || e);
 const fail = (e) => alert('Belum berhasil', errMsg(e), [{ text: 'OK' }], { tone: 'bad' });
 
-export default function Pengaturan({ db, settings, rev, bump, dataChanged, dayStartMin }) {
+export default function Pengaturan({ db, settings, rev, bump, dataChanged, dayStartMin, subtitle }) {
+  const { C } = useTheme();
+  const s = useStyles(mk);
+  const ui = useStyles(mkUi);
+  const space = useSpace();
+  const put = (key, val) => setSetting(db, key, val).then(bump).catch(fail);
   const [biz, setBiz] = useState(settings.business_name || DEFAULT_BUSINESS_NAME);
   const [n, setN] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -117,12 +123,49 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged, daySt
   }
 
   return (
-    <ScrollView contentContainerStyle={ui.pad} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={[ui.pad, { paddingBottom: space }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScreenTitle title="Setelan" subtitle={subtitle} />
       <View style={ui.card}>
         <Field label="Nama usaha" hint="Tampil di bagian atas aplikasi dan di rekap closing. Contoh: Kedai Buah Segar Bu Ani" style={{ marginBottom: 0 }}>
           <Input value={biz} onChangeText={onBiz} onBlur={restoreBiz} placeholder="Contoh: Kedai Buah Segar" />
         </Field>
       </View>
+
+      <SectionTitle title="Tampilan dan rasa" />
+      <View style={ui.card}>
+        <Text style={s.cardLabel}>Warna aplikasi</Text>
+        <Seg
+          options={[
+            { key: 'auto', label: 'Otomatis', icon: 'phone-portrait-outline' },
+            { key: 'light', label: 'Terang', icon: 'sunny-outline' },
+            { key: 'dark', label: 'Gelap', icon: 'moon-outline' },
+          ]}
+          value={settings.theme || 'auto'}
+          onChange={(v) => put('theme', v)}
+        />
+        <Text style={[ui.foot, { marginTop: 8 }]}>Otomatis mengikuti mode gelap di HP.</Text>
+      </View>
+      <Group style={{ marginTop: 10 }} inset={60}>
+        <ListRow icon="sparkles-outline" tone="mango" title="Efek kaca" sub="Bilah tab tembus pandang. Matikan kalau HP terasa berat." right={<Toggle label="Efek kaca" value={settings.glass !== '0'} onChange={(v) => put('glass', v ? '1' : '0')} />} />
+        <ListRow
+          icon="pulse-outline"
+          tone="green"
+          title="Getar halus"
+          sub="Getaran kecil saat menekan tombol dan menyimpan"
+          right={
+            <Toggle
+              label="Getar halus"
+              value={settings.haptics !== '0'}
+              onChange={(v) => {
+                setHaptics(v);
+                if (v) hap.tap();
+                put('haptics', v ? '1' : '0');
+              }}
+            />
+          }
+        />
+        <ListRow icon="keypad-outline" title="Keypad angka sendiri" sub="Input uang diterima di kasir pakai keypad bawaan aplikasi. Matikan untuk memakai keyboard HP." right={<Toggle label="Keypad angka sendiri" value={settings.pay_input !== 'keyboard'} onChange={(v) => put('pay_input', v ? 'keypad' : 'keyboard')} />} />
+      </Group>
 
       <SectionTitle title="Pergantian hari" hint="Kalau jualan sampai lewat tengah malam, atur jam ganti hari supaya penjualan jam 00:30 masuk ke hari yang sama." />
       <Group>
@@ -134,8 +177,8 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged, daySt
       <View style={[s.status, { backgroundColor: lastText ? C.guavaSoft : C.mangoSoft }]}>
         <Icon name={lastText ? 'shield-checkmark' : 'alert-circle'} size={24} color={lastText ? C.guava : C.mangoDeep} style={{ marginRight: 12 }} />
         <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>{n} transaksi tersimpan di HP</Text>
-          <Text style={[ui.sub, { fontSize: 12.5 }]}>
+          <Text style={[T.callout, { fontFamily: F.b, color: C.text }]}>{n} transaksi tersimpan di HP</Text>
+          <Text style={ui.foot}>
             {lastText ? 'Terakhir di-export ' + lastText : 'Belum pernah di-backup. Kalau HP hilang atau di-reset, data ikut hilang.'}
           </Text>
         </View>
@@ -151,11 +194,13 @@ export default function Pengaturan({ db, settings, rev, bump, dataChanged, daySt
         <ListRow icon="trash-outline" tone="red" title="Hapus semua transaksi" sub="Menu dan nama usaha tidak ikut terhapus" onPress={doWipe} disabled={busy} />
       </Group>
 
-      <Text style={[ui.sub, { textAlign: 'center', marginTop: 22 }]}>Kasir Closing v1.4.1, database SQLite di HP</Text>
+      <Text style={[ui.sub, { textAlign: 'center', marginTop: 22 }]}>Kasir Closing v2.0, database SQLite di HP</Text>
     </ScrollView>
   );
 }
 
-const s = StyleSheet.create({
-  status: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, padding: 12 },
-});
+const mk = (C) =>
+  StyleSheet.create({
+    status: { flexDirection: 'row', alignItems: 'center', borderRadius: R.card, padding: 14 },
+    cardLabel: { ...T.callout, fontFamily: F.s, color: C.text, marginBottom: 10 },
+  });
